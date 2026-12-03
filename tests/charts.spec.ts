@@ -1,11 +1,17 @@
-import { handleNextDialog } from './helpers';
+import {
+  openHomeHistory,
+  closeHomeHistory,
+  handleNextDialog,
+  navigate,
+} from './helpers';
+
 import { test, expect, type Page } from '@playwright/test';
 import {
   initialHousehold,
   confirmFundTransfer,
   appendEntries,
 } from '@family/domain';
-import { navigate } from './helpers';
+
 const createdAt = '2026-01-02T12:00:00Z';
 function fixture() {
   let doc = initialHousehold();
@@ -171,6 +177,16 @@ test('overview uses a single member balance, compact due captions, separate pane
       name: 'Expenses, debts and payment history',
       exact: true,
     }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('region', { name: 'Spending by category', exact: true }),
+  ).toHaveCount(0);
+  await openHomeHistory(page);
+  await expect(
+    page.getByRole('region', {
+      name: 'Expenses, debts and payment history',
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole('region', { name: 'Spending by category', exact: true }),
@@ -216,6 +232,7 @@ test('overview uses a single member balance, compact due captions, separate pane
     expect(d.message().length).toBeLessThan(100);
     void d.accept();
   });
+  await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Confirm my operating transfer', exact: true })
     .click();
@@ -297,6 +314,7 @@ test('historical series reconcile spending, savings, operating funds and monthly
     ),
   ).toBe(true);
   await navigate(page, 'Overview');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-03');
   await expect(page.getByTestId('operating-funds')).toHaveText('€110.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€130.00');
@@ -444,12 +462,13 @@ test('overview category pie shows whole slices, filtered totals and a readable l
 }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 760 });
   await seed(page);
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-01');
   const category = page.getByRole('region', {
     name: 'Spending by category',
     exact: true,
   });
-  await category.getByText('Spending by category', { exact: true }).click();
+  await openHomeHistory(page, 'spending');
   const pie = category.getByRole('img', {
     name: 'Spending by category pie chart',
     exact: true,
@@ -463,9 +482,7 @@ test('overview category pie shows whole slices, filtered totals and a readable l
     name: 'Expenses, debts and payment history',
     exact: true,
   });
-  await history
-    .getByText('Expenses, debts & payment history (6)', { exact: true })
-    .click();
+  await openHomeHistory(page, 'entries');
   await history.getByText('Filters', { exact: true }).click();
   await history.getByLabel('History to date').fill('2026-03-31');
   await expect(pie.locator('path')).toHaveCount(2);

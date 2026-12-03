@@ -1,3 +1,5 @@
+import { openHomeHistory, addEntry, navigate } from './helpers';
+
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 const sample = JSON.parse(
@@ -7,12 +9,93 @@ const sample = JSON.parse(
   ),
 ) as HouseholdPlan;
 import type { HouseholdPlan } from '@family/shared';
-import { navigate } from './helpers';
+
 import { testActivityFixture } from '../packages/domain/src/test-fixtures';
 
 test.beforeEach(async ({ page }) => {
   // Keep the sample household and date-sensitive funding assertions stable.
   await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
+});
+
+test('Home history is icon-only, protects fund drafts, and closes correctly with Back and Escape', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/?demo=1');
+  const balances = page.getByRole('region', {
+    name: 'Balances and settlements',
+    exact: true,
+  });
+  const icon = balances.getByRole('button', {
+    name: 'Home history',
+    exact: true,
+  });
+  await expect(
+    page.locator('.ledger-history, .category-panel, .fund-activity'),
+  ).toHaveCount(0);
+  if (isMobile) await icon.tap();
+  else await icon.click();
+  const history = page.getByRole('dialog', {
+    name: 'Home history',
+    exact: true,
+  });
+  await expect(history).toBeVisible();
+  await expect(
+    history.getByRole('region', {
+      name: 'Expenses, debts and payment history',
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    history.getByRole('region', { name: 'Spending by category', exact: true }),
+  ).toBeVisible();
+  await expect(
+    history.getByText('Fund activity', { exact: true }),
+  ).toBeVisible();
+  await openHomeHistory(page, 'funds');
+  await history
+    .getByRole('button', { name: 'Move or withdraw funds', exact: true })
+    .click();
+  await history.getByLabel('Fund movement amount').fill('10');
+  await history.getByLabel('Fund movement description').fill('Keep this draft');
+  await page.keyboard.press('Escape');
+  const confirmation = page.locator('.confirmation-dialog');
+  await expect(confirmation).toBeVisible();
+  await confirmation
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  await expect(history.getByLabel('Fund movement description')).toHaveValue(
+    'Keep this draft',
+  );
+  await page.goBack();
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByTestId('confirm-action').click();
+  await expect(
+    history.getByRole('form', { name: 'Fund movement', exact: true }),
+  ).toHaveCount(0);
+  await expect(history).toBeVisible();
+  await history
+    .getByRole('button', { name: 'Move or withdraw funds', exact: true })
+    .click();
+  await expect(history.getByLabel('Fund movement description')).toHaveValue('');
+  await history
+    .getByRole('form', { name: 'Fund movement', exact: true })
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  await history
+    .getByRole('button', { name: 'Close dialog', exact: true })
+    .click();
+  await expect(history).toHaveCount(0);
+  await expect(icon).toBeFocused();
+  await expect(
+    page.locator('.ledger-history, .category-panel, .fund-activity'),
+  ).toHaveCount(0);
+  await icon.click();
+  await page.goBack();
+  await expect(history).toHaveCount(0);
+  await icon.click();
+  await page.keyboard.press('Escape');
+  await expect(history).toHaveCount(0);
 });
 
 test('test-activity cleanup backs up expenses and settlements, keeps budgets and income, and persists deletion', async ({
@@ -301,7 +384,7 @@ test('themed pickers select values, skip disabled options and restore focus', as
   await expect(identity).toHaveValue('0');
   await expect(identity).toBeFocused();
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await page.getByLabel('Quick paid by').click();
   await page
     .getByRole('dialog')
@@ -374,10 +457,10 @@ test('long option lists support search, empty results and keyboard selection at 
 }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await seedManyCategories(page);
-  await page.locator('.ledger-history > details > summary').click();
+  await openHomeHistory(page, 'entries');
   await page.locator('.history-filter-options > summary').click();
   await page.getByLabel('History category').click();
-  const picker = page.getByRole('dialog');
+  const picker = page.locator('.select-dialog');
   const search = picker.getByRole('textbox');
   await search.fill('not present');
   await expect(picker.getByRole('status')).toHaveText('No matching options');
@@ -400,11 +483,11 @@ test('mobile option lists scroll independently of the sheet drag handle', async 
 }) => {
   test.skip(!isMobile, 'Requires touch scrolling');
   await seedManyCategories(page);
-  await page.locator('.ledger-history > details > summary').tap();
+  await openHomeHistory(page, 'entries');
   await page.locator('.history-filter-options > summary').tap();
   const category = page.getByLabel('History category');
   await category.tap();
-  const picker = page.getByRole('dialog');
+  const picker = page.locator('.select-dialog');
   const options = picker.getByRole('listbox');
   await touchDrag(page, options, 0, -140);
   await expect
@@ -451,7 +534,7 @@ test('Back closes a picker, protects an unfinished entry, and returns to its par
   await page.goto('/?demo=1');
   await navigate(page, 'Travel');
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await page.getByLabel('Expense description').fill('Keep my draft');
   await page.getByLabel('Actual expense category', { exact: true }).click();
   await page.goBack();
@@ -508,7 +591,7 @@ test('leaving an editor through navigation does not add a duplicate parent scree
   await page.goto('/?demo=1');
   await navigate(page, 'Travel');
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await page.getByLabel('Expense description').fill('Discard when leaving');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page

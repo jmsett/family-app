@@ -31,10 +31,16 @@ export function FundActivity({
     [date, setDate] = useState(today),
     [error, setError] = useState('');
   const [id, setId] = useState(() => crypto.randomUUID());
-  useBackLayer(
-    open,
-    () => setOpen(false),
-    () => confirmAction('Discard this unfinished fund movement?'),
+  function reset() {
+    setOpen(false);
+    setAmount('');
+    setNote('');
+    setError('');
+    setDate(today);
+    setId(crypto.randomUUID());
+  }
+  useBackLayer(open, reset, () =>
+    confirmAction('Discard this unfinished fund movement?'),
   );
   let candidate: FundMovement | null = null,
     validation = '';
@@ -90,11 +96,7 @@ export function FundActivity({
               return;
             try {
               if (await commit(appendEntries(document, [candidate]))) {
-                setOpen(false);
-                setAmount('');
-                setNote('');
-                setDate(today);
-                setId(crypto.randomUUID());
+                reset();
               }
             } catch (error) {
               setError((error as Error).message);
@@ -166,7 +168,8 @@ export function FundActivity({
             <p className="muted">
               Record a movement already made. Transfers change fund balances
               without creating spending or personal debt. For a purchase, use
-              Add expense and choose the paying fund under Advanced options.
+              Add entry → Expense and choose the paying fund under Advanced
+              options.
             </p>
             {to === 'external' && (
               <p className="muted">
@@ -183,18 +186,7 @@ export function FundActivity({
               <button className="primary" type="submit" disabled={!candidate}>
                 Record movement
               </button>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  setOpen(false);
-                  setAmount('');
-                  setNote('');
-                  setError('');
-                  setDate(today);
-                  setId(crypto.randomUUID());
-                }}
-              >
+              <button type="button" className="text-button" onClick={reset}>
                 Cancel
               </button>
             </div>

@@ -43,6 +43,7 @@ import { NavIcon } from './NavIcon';
 import { Investments } from './Investments';
 import { Travel } from './Travel';
 import { TestActivityCleanup } from './TestActivityCleanup';
+import { HistoryButton } from './HistoryButton';
 import { decodeHousehold } from './household-sync';
 const demoMode =
   new URLSearchParams(window.location.search).get('demo') === '1';
@@ -878,16 +879,20 @@ function Overview({
         commit={commit}
         openSettings={openSettings}
         onDirty={setLedgerDirty}
-      />
-      <FundActivity
-        document={document}
-        member={member === '0' ? 'a' : member === '1' ? 'b' : ''}
-        today={today}
-        disabled={disabled || ledgerDirty}
-        open={movementOpen}
-        setOpen={setMovementOpen}
-        commit={commit}
-        openSettings={openSettings}
+        historyDirty={movementOpen}
+        onHistoryDismiss={() => setMovementOpen(false)}
+        fundActivity={
+          <FundActivity
+            document={document}
+            member={member === '0' ? 'a' : member === '1' ? 'b' : ''}
+            today={today}
+            disabled={disabled || ledgerDirty}
+            open={movementOpen}
+            setOpen={setMovementOpen}
+            commit={commit}
+            openSettings={openSettings}
+          />
+        }
       />
     </>
   );
@@ -1112,11 +1117,15 @@ function App() {
     [notice, setNotice] = useState(''),
     [syncStatus, setSyncStatus] = useState('Saved on this device only.');
   const [refreshKey, setRefreshKey] = useState(0);
+  const [travelHistoryOpen, setTravelHistoryOpen] = useState(false);
   const { screen, navigate } = useNavigation(
     async () => !dirty || (await confirmAction('Discard unsaved changes?')),
     dirty,
   );
   const { view, trip: expenseTrip } = screen;
+  useEffect(() => {
+    if (view !== 'travel') setTravelHistoryOpen(false);
+  }, [view]);
   useEffect(() => {
     setError('');
     setNotice('');
@@ -1302,6 +1311,15 @@ function App() {
                           : 'Settings'}
               </h1>
             </div>
+            {view === 'travel' && (
+              <HistoryButton
+                className="page-history-button"
+                label="Travel history"
+                open={travelHistoryOpen}
+                disabled={!document || dirty}
+                onClick={() => setTravelHistoryOpen(true)}
+              />
+            )}
             {(view === 'overview' || view === 'plan') && (
               <label className="month-picker">
                 <span>Month</span>
@@ -1406,6 +1424,8 @@ function App() {
                   disabled={busy || syncBusy}
                   commit={commit}
                   onDirty={setDirty}
+                  historyOpen={travelHistoryOpen}
+                  onHistoryDismiss={() => setTravelHistoryOpen(false)}
                   showExpenses={(trip) => {
                     void changeView('overview', {
                       label: trip.label,

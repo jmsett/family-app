@@ -1,6 +1,6 @@
-import { handleNextDialog } from './helpers';
+import { closeHomeHistory, handleNextDialog, navigate } from './helpers';
+
 import { expect, test } from '@playwright/test';
-import { navigate } from './helpers';
 
 test('income, fair percentage funding and affordability work together without creating funds', async ({
   page,
@@ -35,6 +35,7 @@ test('income, fair percentage funding and affordability work together without cr
   await page.getByLabel('Best-case annual interest (%)').fill('0');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-02');
   await page.getByLabel('Contribution method').selectOption('income');
   await expect(
@@ -56,16 +57,19 @@ test('income, fair percentage funding and affordability work together without cr
   await navigate(page, 'Overview');
   await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
   const handledDialog1 = handleNextDialog(page, (d) => d.accept());
+  await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Confirm my savings transfer', exact: true })
     .click();
   await handledDialog1;
   await expect(page.getByTestId('savings-funds')).toHaveText('€400.00');
   await page.reload();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-02');
   await expect(page.getByTestId('savings-funds')).toHaveText('€400.00');
   await navigate(page, 'Monthly plan');
   await expect(page.getByLabel('Contribution method')).toHaveValue('income');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-01');
   await expect(page.getByLabel('Contribution method')).toHaveValue('fixed');
   await navigate(page, 'Investments');

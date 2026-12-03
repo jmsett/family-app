@@ -1,6 +1,14 @@
-import { handleNextDialog } from './helpers';
+import {
+  openHomeHistory,
+  addEntry,
+  handleNextDialog,
+  confirm,
+  navigate,
+  setSavings,
+} from './helpers';
+
 import { expect, test } from '@playwright/test';
-import { confirm, navigate, setSavings } from './helpers';
+
 test('trips are ordered by date and history opens only from its icon', async ({
   page,
   isMobile,
@@ -34,6 +42,12 @@ test('trips are ordered by date and history opens only from its icon', async ({
     name: 'Travel history',
     exact: true,
   });
+  expect(
+    await icon.evaluate((element) => !!element.closest('.page-heading')),
+  ).toBe(true);
+  await expect(
+    page.locator('.trip-savings-summary .history-button'),
+  ).toHaveCount(0);
   if (isMobile) await icon.tap();
   else await icon.click();
   const history = page.getByRole('dialog', {
@@ -223,7 +237,7 @@ test('travel comparison overlays completed trips on all trips and expenses filte
       exact: true,
     });
     await trip.getByRole('button', { name: 'Expenses', exact: true }).click();
-    await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+    await addEntry(page);
     await page
       .getByLabel('Expense description', { exact: true })
       .fill(description);
@@ -262,7 +276,7 @@ test('travel comparison overlays completed trips on all trips and expenses filte
     .getByRole('button', { name: 'Close dialog' })
     .click();
   await page.reload();
-  await page.locator('.ledger-history > details > summary').click();
+  await openHomeHistory(page, 'entries');
   await page.locator('.history-filter-options > summary').click();
   await page.getByLabel('History traveler').selectOption('0');
   await expect(
@@ -367,16 +381,15 @@ test('joint trip goals budget dates, set aside savings once, retain photos and l
   ).replace('Expense label: ', '');
   expect(label).toContain('trip:rome-getaway-');
   await renamed.getByRole('button', { name: 'Expenses', exact: true }).click();
-  await expect(
-    page.getByRole('heading', { name: 'Overview', exact: true }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await expect(page.locator('h1')).toHaveText('Overview');
+  await addEntry(page);
   await page
     .getByLabel('Expense description', { exact: true })
     .fill('Rome dinner');
   await page.getByLabel('Expense amount', { exact: true }).fill('80');
   await page.getByLabel('Add trip label', { exact: true }).selectOption(label);
   await page.getByRole('button', { name: 'Save expense', exact: true }).click();
+  await openHomeHistory(page, 'entries');
   await expect(
     page.locator('.activity-row').filter({ hasText: 'Rome dinner' }),
   ).toBeVisible();
@@ -385,10 +398,11 @@ test('joint trip goals budget dates, set aside savings once, retain photos and l
     label,
   );
   await navigate(page, 'Overview');
+  await openHomeHistory(page, 'entries');
+  await page.locator('.history-filter-options > summary').click();
   await expect(page.getByLabel('History label', { exact: true })).toHaveValue(
     'all',
   );
-  await page.locator('.ledger-history > details > summary').click();
   await page.getByLabel('History label', { exact: true }).selectOption(label);
   await page
     .getByRole('button', { name: 'Reset filters', exact: true })

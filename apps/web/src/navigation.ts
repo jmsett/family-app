@@ -177,6 +177,10 @@ function closeBackLayer(id: string): Promise<void> {
   if (!layers.has(id)) return Promise.resolve();
   const existing = pendingCloses.get(id);
   if (existing) return existing.promise;
+  if (pendingCloses.size)
+    return Promise.all(
+      [...pendingCloses.values()].map((pending) => pending.promise),
+    ).then(() => closeBackLayer(id));
   let done!: () => void;
   const promise = new Promise<void>((resolve) => {
     done = resolve;

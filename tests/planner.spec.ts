@@ -1,6 +1,13 @@
-import { handleNextDialog } from './helpers';
+import {
+  openHomeHistory,
+  closeHomeHistory,
+  addEntry,
+  handleNextDialog,
+  confirm,
+  navigate,
+} from './helpers';
+
 import { expect, test } from '@playwright/test';
-import { confirm, navigate } from './helpers';
 
 test('overview shows only confirmed funds while monthly planning derives 50/50 targets from recurring expenses', async ({
   page,
@@ -14,6 +21,7 @@ test('overview shows only confirmed funds while monthly planning derives 50/50 t
   await expect(
     page.getByRole('button', { name: 'Add recurring expense' }),
   ).toHaveCount(0);
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await navigate(page, 'Monthly plan');
   await page.getByRole('button', { name: 'Add recurring expense' }).click();
@@ -35,6 +43,7 @@ test('overview shows only confirmed funds while monthly planning derives 50/50 t
   await page.getByRole('button', { name: 'Save monthly plan' }).click();
   await expect(page.locator('.message.success')).toBeVisible();
   await page.reload();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
   await confirm(page, '0');
@@ -50,6 +59,7 @@ test('overview shows only confirmed funds while monthly planning derives 50/50 t
     path: `test-results/${testInfo.project.name}-overview.png`,
     fullPage: true,
   });
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-02');
   await expect(page.getByTestId('operating-funds')).toHaveText('€800.01');
   await expect(
@@ -62,8 +72,10 @@ test('overview shows only confirmed funds while monthly planning derives 50/50 t
   await expect(
     page.getByText('Due 2030-02-28', { exact: false }),
   ).toBeVisible();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   await expect(page.getByTestId('operating-target')).toHaveText('€0.00');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await expect(page.getByTestId('operating-target')).toHaveText('€800.01');
   await page.screenshot({
@@ -155,6 +167,7 @@ test('device upgrade preserves earlier drafts without inventing funds or recurri
     });
   });
   await page.goto('/');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€0.00');
@@ -273,6 +286,7 @@ test('recurring edits apply forward or across all months and deleting removes pl
 }) => {
   await page.goto('/');
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await page
     .getByRole('button', { name: 'Add recurring expense', exact: true })
@@ -287,7 +301,7 @@ test('recurring edits apply forward or across all months and deleting removes pl
   await expect(page.locator('.message.success')).toBeVisible();
   await confirm(page, '0');
   await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await page
     .getByLabel('Expense description', { exact: true })
     .fill('Recorded rent payment');
@@ -297,6 +311,7 @@ test('recurring edits apply forward or across all months and deleting removes pl
   await page.getByRole('button', { name: 'Save expense', exact: true }).click();
   await expect(page.getByTestId('balance-a')).toHaveText('+€40.00');
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   let row = page.locator('.expense-row').filter({ hasText: 'Rent' });
   await row.getByText('Manage', { exact: true }).click();
@@ -325,9 +340,11 @@ test('recurring edits apply forward or across all months and deleting removes pl
     ['2030-04', '€120.00'],
     ['2030-05', '€0.00'],
   ]) {
+    await closeHomeHistory(page);
     await page.getByLabel('Planning month').fill(month);
     await expect(page.getByTestId('operating-target')).toHaveText(amount);
   }
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   row = page.locator('.expense-row').filter({ hasText: 'Rent' });
   await row.getByText('Manage', { exact: true }).click();
@@ -347,6 +364,7 @@ test('recurring edits apply forward or across all months and deleting removes pl
   await page.reload();
   await navigate(page, 'Monthly plan');
   for (const month of ['2030-01', '2030-02', '2030-04', '2030-07']) {
+    await closeHomeHistory(page);
     await page.getByLabel('Planning month').fill(month);
     await expect(page.getByTestId('operating-target')).toHaveText('€90.00');
   }
@@ -369,14 +387,16 @@ test('recurring edits apply forward or across all months and deleting removes pl
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
   for (const month of ['2030-01', '2030-03', '2030-07']) {
+    await closeHomeHistory(page);
     await page.getByLabel('Planning month').fill(month);
     await expect(page.getByTestId('operating-target')).toHaveText('€0.00');
   }
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await navigate(page, 'Overview');
   await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
   await expect(page.getByTestId('balance-a')).toHaveText('+€40.00');
-  await page.locator('.ledger-history > details > summary').click();
+  await openHomeHistory(page, 'entries');
   await page.locator('.history-filter-options > summary').click();
   await page.getByLabel('History from date').fill('2020-01-01');
   await expect(
@@ -389,6 +409,7 @@ test('archived recurring expenses can be corrected or deleted, and an unfinished
 }, testInfo) => {
   await page.goto('/');
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await page
     .getByRole('button', { name: 'Add recurring expense', exact: true })
@@ -400,6 +421,7 @@ test('archived recurring expenses can be corrected or deleted, and an unfinished
     .getByRole('button', { name: 'Save monthly plan', exact: true })
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-02');
   let row = page.locator('.expense-row').filter({ hasText: 'Subscription' });
   await row.getByText('Manage', { exact: true }).click();
@@ -448,8 +470,10 @@ test('archived recurring expenses can be corrected or deleted, and an unfinished
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
   await expect(page.getByTestId('operating-target')).toHaveText('€0.00');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await expect(page.getByTestId('operating-target')).toHaveText('€40.00');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-02');
   await page.locator('.schedule-history > summary').click();
   row = page.locator('.expense-row').filter({ hasText: 'Subscription' });
@@ -461,6 +485,7 @@ test('archived recurring expenses can be corrected or deleted, and an unfinished
     .getByRole('button', { name: 'Save monthly plan', exact: true })
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await expect(page.getByTestId('operating-target')).toHaveText('€0.00');
 });

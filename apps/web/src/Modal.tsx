@@ -19,6 +19,7 @@ export function Modal({
   className = '',
   style,
   descriptionId,
+  beforeDismiss,
 }: {
   title: string;
   onDismiss: () => void;
@@ -26,6 +27,7 @@ export function Modal({
   className?: string;
   style?: CSSProperties;
   descriptionId?: string;
+  beforeDismiss?: () => Promise<boolean>;
 }) {
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -82,6 +84,10 @@ export function Modal({
   }, []);
   async function close(action: () => void = latestDismiss.current) {
     if (completion.current) return;
+    if (beforeDismiss && !(await beforeDismiss())) {
+      resetDrag();
+      return;
+    }
     completion.current = action;
     if (release.current) await release.current();
     else action();
@@ -100,9 +106,11 @@ export function Modal({
       aria-describedby={descriptionId}
       onCancel={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         void close();
       }}
       onKeyDown={(event) => {
+        event.stopPropagation();
         if (event.key !== 'Tab') return;
         const controls = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>(

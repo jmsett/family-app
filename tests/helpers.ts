@@ -1,4 +1,48 @@
 import { expect, type Page } from '@playwright/test';
+export async function openHomeHistory(
+  page: Page,
+  section?: 'entries' | 'spending' | 'funds',
+) {
+  const dialog = page.getByRole('dialog', {
+    name: 'Home history',
+    exact: true,
+  });
+  if (!(await dialog.isVisible()))
+    await page
+      .getByRole('button', { name: 'Home history', exact: true })
+      .click();
+  await expect(dialog).toBeVisible();
+  if (section) {
+    const selectors = {
+      entries: '.ledger-history > details',
+      spending: '.category-panel > details',
+      funds: '.fund-activity',
+    };
+    const details = dialog.locator(selectors[section]);
+    if (
+      !(await details.evaluate(
+        (element) => (element as HTMLDetailsElement).open,
+      ))
+    )
+      await details.locator(':scope > summary').click();
+  }
+}
+export async function closeHomeHistory(page: Page) {
+  const dialog = page.getByRole('dialog', {
+    name: 'Home history',
+    exact: true,
+  });
+  if (await dialog.isVisible()) {
+    await dialog
+      .getByRole('button', { name: 'Close dialog', exact: true })
+      .click();
+    await expect(dialog).toBeHidden();
+  }
+}
+export async function addEntry(page: Page) {
+  await closeHomeHistory(page);
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+}
 export async function handleNextDialog(
   page: Page,
   handle: (dialog: {
@@ -28,6 +72,7 @@ export async function navigate(
     | 'Travel'
     | 'Settings',
 ) {
+  await closeHomeHistory(page);
   await page.bringToFront();
   const button =
     name === 'Settings'

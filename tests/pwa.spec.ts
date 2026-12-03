@@ -1,7 +1,16 @@
-import { handleNextDialog } from './helpers';
+import {
+  openHomeHistory,
+  closeHomeHistory,
+  addEntry,
+  handleNextDialog,
+  confirm,
+  connect,
+  navigate,
+  setSavings,
+} from './helpers';
+
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { confirm, connect, navigate, setSavings } from './helpers';
 
 test('branch-published PWA keeps plans and confirmed funds offline', async ({
   page,
@@ -76,7 +85,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await expect(page.getByTestId('savings-funds')).toHaveText('€200.00');
   await page.reload();
   await expect(page.getByTestId('savings-funds')).toHaveText('€200.00');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await expect(page.getByLabel('Quick paid by')).toBeVisible();
   await expect(page.getByLabel('Quick expense type')).toBeVisible();
   await expect(page.getByLabel('Split method')).toHaveCount(0);
@@ -84,7 +93,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await page.getByLabel('Expense amount', { exact: true }).fill('20');
   await page.getByRole('button', { name: 'Save expense', exact: true }).click();
   await expect(page.getByTestId('balance-b')).toHaveText('+€10.00');
-  await page.getByText('Spending by category', { exact: true }).click();
+  await openHomeHistory(page, 'spending');
   for (const [scope, total] of [
     ['a', '€10.00'],
     ['b', '€10.00'],
@@ -92,11 +101,12 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
     ['total', '€20.00'],
   ]) {
     await page.getByLabel('Spending scope').selectOption(scope);
+    await openHomeHistory(page, 'spending');
     await expect(page.getByTestId('actual-spending-total')).toHaveText(total);
   }
   await page.reload();
   await expect(page.getByTestId('balance-b')).toHaveText('+€10.00');
-  await page.getByText('Fund activity', { exact: true }).click();
+  await openHomeHistory(page, 'funds');
   await page
     .getByRole('button', { name: 'Move or withdraw funds', exact: true })
     .click();
@@ -126,6 +136,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await expect(page.getByTestId('chart-value')).toHaveText('€20.00');
   await navigate(page, 'Overview');
   const handledDialog2 = handleNextDialog(page, (d) => d.accept());
+  await closeHomeHistory(page);
   await page
     .getByRole('button', {
       name: 'Retract my savings confirmation',
@@ -188,6 +199,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await navigate(page, 'Travel');
   await expect(offlineTrip).toContainText('€50.00 / €2,213.50');
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await page
     .getByRole('button', { name: 'Add recurring expense', exact: true })
@@ -201,6 +213,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
     .getByRole('button', { name: 'Save monthly plan', exact: true })
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   const offlineSchedule = page
     .locator('.expense-row')
@@ -219,8 +232,10 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await expect(page.locator('.message.success')).toBeVisible();
   await page.reload();
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-02');
   await expect(page.getByTestId('operating-target')).toHaveText('€100.00');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   await expect(page.getByTestId('operating-target')).toHaveText('€150.00');
   // The fictional history chunk is precached, even before the first sample visit.
@@ -370,9 +385,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     [page, 'Offline dinner', '20'],
     [second, 'Offline tickets', '10'],
   ] as const) {
-    await device
-      .getByRole('button', { name: 'Add entry', exact: true })
-      .click();
+    await addEntry(device);
     await device.getByLabel('Expense description').fill(description);
     await device.getByLabel('Expense amount', { exact: true }).fill(amount);
     await device
@@ -395,7 +408,8 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   for (const device of [page, second]) {
     await navigate(device, 'Overview');
     await expect(device.getByTestId('balance-a')).toHaveText('+€5.00');
-    await device.getByText('Spending by category', { exact: true }).click();
+    await openHomeHistory(device, 'spending');
+    await openHomeHistory(device, 'spending');
     await expect(device.getByTestId('actual-spending-total')).toHaveText(
       '€30.00',
     );
@@ -406,6 +420,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
       ['total', '€30.00'],
     ]) {
       await device.getByLabel('Spending scope').selectOption(scope);
+      await openHomeHistory(device, 'spending');
       await expect(device.getByTestId('actual-spending-total')).toHaveText(
         total,
       );
@@ -415,14 +430,17 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await expect(
     page.getByRole('heading', { name: 'Suggested payments', exact: true }),
   ).not.toBeVisible();
+  await closeHomeHistory(page);
   await page.getByText('Settle up', { exact: true }).click();
   await expect(
     page.getByRole('heading', { name: 'Suggested payments', exact: true }),
   ).toBeVisible();
+  await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Record a payment', exact: true })
     .click();
   const handledDialog4 = handleNextDialog(page, (d) => d.accept());
+  await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Record payment', exact: true })
     .click();
@@ -440,7 +458,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   // A dated offline movement changes the accounts on both devices, never spending/debt.
   await navigate(page, 'Overview');
   await context.setOffline(true);
-  await page.getByText('Fund activity', { exact: true }).click();
+  await openHomeHistory(page, 'funds');
   await page
     .getByRole('button', { name: 'Move or withdraw funds', exact: true })
     .click();
@@ -470,6 +488,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await context.setOffline(true);
   await secondContext.setOffline(true);
   const handledDialog6 = handleNextDialog(page, (d) => d.accept());
+  await closeHomeHistory(page);
   await page
     .getByRole('button', {
       name: 'Retract my savings confirmation',
@@ -478,7 +497,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     .click();
   await handledDialog6;
   await expect(page.getByTestId('savings-funds')).toHaveText('€105.00');
-  await second.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(second);
   await second.getByLabel('Expense description').fill('Stale device snack');
   await second.getByLabel('Expense amount', { exact: true }).fill('2');
   await second
@@ -498,6 +517,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await expect(status(page)).toContainText('Synced with');
   await navigate(page, 'Overview');
   const handledDialog7 = handleNextDialog(page, (d) => d.accept());
+  await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Confirm my savings transfer', exact: true })
     .click();
@@ -582,6 +602,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   );
   await context.setOffline(true);
   await navigate(page, 'Monthly plan');
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-01');
   await page
     .getByRole('button', { name: 'Add recurring expense', exact: true })
@@ -595,6 +616,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     .getByRole('button', { name: 'Save monthly plan', exact: true })
     .click();
   await expect(page.locator('.message.success')).toBeVisible();
+  await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2030-03');
   const recurring = page
     .locator('.expense-row')
@@ -617,10 +639,12 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await second.getByRole('button', { name: 'Sync now' }).click();
   await expect(status(second)).toContainText('Synced with');
   await navigate(second, 'Monthly plan');
+  await closeHomeHistory(second);
   await second.getByLabel('Planning month').fill('2030-03');
   await expect(
     second.locator('.expense-row').filter({ hasText: 'Synced recurring' }),
   ).toContainText('€120.00');
+  await closeHomeHistory(second);
   await second.getByLabel('Planning month').fill('2030-02');
   await expect(
     second.locator('.expense-row').filter({ hasText: 'Synced recurring' }),
@@ -737,7 +761,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await second.getByText('Sync & backups', { exact: true }).click();
   await context.setOffline(true);
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await addEntry(page);
   await page.getByLabel('Entry type').selectOption('debt');
   const debtForm = page.getByRole('form', { name: 'Add debt', exact: true });
   await debtForm.getByLabel('Who owes', { exact: true }).selectOption('b');
@@ -759,9 +783,12 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await navigate(second, 'Overview');
   await expect(second.getByTestId('balance-b')).toHaveText('−€25.00');
   await expect(second.getByTestId('balance-household')).toHaveText('+€25.00');
-  await second.getByText('Spending by category', { exact: true }).click();
+  await openHomeHistory(second, 'spending');
+  await openHomeHistory(second, 'spending');
   await expect(second.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  await closeHomeHistory(second);
   await second.getByText('Settle up', { exact: true }).click();
+  await closeHomeHistory(second);
   await second
     .getByRole('button', {
       name: 'Record payment from Member B to Household',
@@ -772,11 +799,13 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   const acceptedDebtPayment = handleNextDialog(second, (dialog) =>
     dialog.accept(),
   );
+  await closeHomeHistory(second);
   await second
     .getByRole('button', { name: 'Record payment', exact: true })
     .click();
   await acceptedDebtPayment;
   await expect(second.getByTestId('balance-b')).toHaveText('−€15.00');
+  await openHomeHistory(second, 'spending');
   await expect(second.getByTestId('actual-spending-total')).toHaveText('€0.00');
   await navigate(second, 'Settings');
   await second.getByRole('button', { name: 'Sync now', exact: true }).click();

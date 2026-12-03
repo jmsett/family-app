@@ -902,6 +902,9 @@ select:focus-visible {
 .expense-list .expense-row:first-child {
   padding-top: 0;
 }
+.expense-list .expense-row:last-child {
+  border-bottom: 0;
+}
 .expense-actions {
   display: flex;
   align-items: center;
@@ -2328,13 +2331,34 @@ nav button.nav-icon {
   align-items: center;
   gap: 8px;
 }
-.trip-history-button {
+.history-button {
   display: grid;
   place-items: center;
   width: 48px;
   min-width: 48px;
   min-height: 48px;
   padding: 0;
+}
+.page-history-button {
+  align-self: flex-end;
+}
+.ledger-panel .section-heading > div {
+  min-width: 0;
+}
+.ledger-panel .section-heading .subtle-label {
+  display: block;
+  margin-top: 4px;
+}
+.home-history-dialog {
+  width: min(780px, calc(100vw - 32px));
+}
+.home-history-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  display: grid;
+  gap: 16px;
+  padding: 16px;
 }
 .travel-history-dialog {
   width: min(640px, calc(100vw - 32px));

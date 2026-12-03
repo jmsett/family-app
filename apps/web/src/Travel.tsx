@@ -631,6 +631,8 @@ export function Travel({
   commit,
   onDirty,
   showExpenses,
+  historyOpen,
+  onHistoryDismiss,
 }: {
   document: HouseholdPlan;
   today: string;
@@ -638,10 +640,11 @@ export function Travel({
   commit: Commit;
   onDirty: (dirty: boolean) => void;
   showExpenses: (trip: TripGoal) => void;
+  historyOpen: boolean;
+  onHistoryDismiss: () => void;
 }) {
   const [editor, setEditor] = useState<TripGoal | 'new' | null>(null),
     [allocation, setAllocation] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const savings = tripSavings(document, today.slice(0, 7));
   const editing = editor !== null || allocation !== null;
   useBackLayer(
@@ -676,30 +679,6 @@ export function Travel({
         </div>
         <div className="trip-toolbar-actions">
           <button
-            type="button"
-            className="trip-history-button secondary"
-            aria-label="Travel history"
-            title="Travel history"
-            aria-haspopup="dialog"
-            aria-expanded={historyOpen}
-            disabled={editing}
-            onClick={() => setHistoryOpen(true)}
-          >
-            <svg
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7M12 7v5l3 2" />
-            </svg>
-          </button>
-          <button
             className="trip-add primary"
             aria-label="Add trip"
             title="Add trip"
@@ -714,7 +693,7 @@ export function Travel({
         <Modal
           title="Travel history"
           className="travel-history-dialog"
-          onDismiss={() => setHistoryOpen(false)}
+          onDismiss={onHistoryDismiss}
         >
           {() => (
             <div className="travel-history-content">
