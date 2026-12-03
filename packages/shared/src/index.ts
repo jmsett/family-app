@@ -61,7 +61,7 @@ export interface FundingRetraction {
   retractedAt: string;
 }
 export interface HouseholdPlan {
-  schemaVersion: 11;
+  schemaVersion: 12;
   revision: number;
   memberNames: [string, string];
   expenses: RecurringExpense[];
@@ -141,6 +141,13 @@ export interface DebtSettlement extends LedgerBase {
   amountMinor: number;
   note: string;
 }
+export interface RecordedDebt extends LedgerBase {
+  kind: 'debt';
+  debtor: Party;
+  creditor: Party;
+  amountMinor: number;
+  note: string;
+}
 export interface LedgerReversal extends LedgerBase {
   kind: 'reversal';
   targetId: string;
@@ -154,4 +161,4 @@ export interface FundMovement extends LedgerBase {
   note: string;
 }
 export type LedgerEvent =
-  PostedExpense | DebtSettlement | LedgerReversal | FundMovement;
+  PostedExpense | RecordedDebt | DebtSettlement | LedgerReversal | FundMovement;

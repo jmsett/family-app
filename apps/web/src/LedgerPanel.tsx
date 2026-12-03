@@ -31,6 +31,7 @@ import type {
 import type { SpendingScope } from '@family/domain';
 import { SignedMoney } from './SignedMoney';
 import { CategoryPie } from './CategoryPie';
+import { DebtEditor } from './DebtEditor';
 const money = (value: number) =>
   new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(
     value / 100,
@@ -45,6 +46,32 @@ type Common = {
   commit: Commit;
   close: () => void;
 };
+
+function EntryEditor(props: Common) {
+  const [type, setType] = useState('expense');
+  return (
+    <div className="entry-editor">
+      <label className="entry-type">
+        Type
+        <Select
+          aria-label="Entry type"
+          value={type}
+          disabled={props.disabled}
+          onChange={(event) => setType(event.target.value)}
+        >
+          <option value="expense">Expense</option>
+          <option value="debt">Debt</option>
+        </Select>
+      </label>
+      <div hidden={type !== 'expense'}>
+        <ExpenseEditor {...props} />
+      </div>
+      <div hidden={type !== 'debt'}>
+        <DebtEditor {...props} />
+      </div>
+    </div>
+  );
+}
 
 function ExpenseEditor({
   document,
@@ -763,9 +790,11 @@ function ReversalEditor({
           Reverse recorded{' '}
           {target.kind === 'expense'
             ? 'expense'
-            : target.kind === 'fund-movement'
-              ? 'fund movement'
-              : 'payment'}
+            : target.kind === 'debt'
+              ? 'debt'
+              : target.kind === 'fund-movement'
+                ? 'fund movement'
+                : 'payment'}
         </h3>
         <p className="muted">
           The original stays in history. Its effect is reversed in its original
@@ -828,6 +857,7 @@ export function LedgerPanel({
   onDirty: (dirty: boolean) => void;
 }) {
   type Editor =
+    | { type: 'entry' }
     | { type: 'expense'; original?: PostedExpense }
     | {
         type: 'settlement';
@@ -909,9 +939,11 @@ export function LedgerPanel({
           original.shares[PARTIES.indexOf(party)] > 0
         : original.kind === 'settlement'
           ? original.from === party || original.to === party
-          : original.kind === 'fund-movement'
-            ? party === 'household'
-            : false);
+          : original.kind === 'debt'
+            ? original.debtor === party || original.creditor === party
+            : original.kind === 'fund-movement'
+              ? party === 'household'
+              : false);
     return (
       (!includeParty || partyMatch) &&
       (filterTraveler === 'all' ||
@@ -970,9 +1002,14 @@ export function LedgerPanel({
     if (event.kind === 'expense') return event.description;
     if (event.kind === 'settlement')
       return `Payment: ${partyName(document, event.from)} → ${partyName(document, event.to)}`;
+    if (event.kind === 'debt')
+      return (
+        event.note ||
+        `${partyName(document, event.debtor)} owes ${partyName(document, event.creditor)}`
+      );
     if (event.kind === 'fund-movement') return event.note;
     const target = document.ledger.find((e) => e.id === event.targetId);
-    return `Reversal: ${target?.kind === 'expense' ? target.description : target?.kind === 'fund-movement' ? target.note : 'repayment'}`;
+    return `Reversal: ${target?.kind === 'expense' ? target.description : target?.kind === 'fund-movement' ? target.note : target?.kind === 'debt' ? target.note || 'debt' : 'repayment'}`;
   };
   return (
     <>
@@ -1057,9 +1094,9 @@ export function LedgerPanel({
           <button
             className="primary"
             disabled={disabled || editor !== null}
-            onClick={() => edit({ type: 'expense' })}
+            onClick={() => edit({ type: 'entry' })}
           >
-            Add expense
+            Add entry
           </button>
         </div>
         {!member && (
@@ -1067,9 +1104,10 @@ export function LedgerPanel({
             <button className="inline-link" onClick={openSettings}>
               Choose your name in Settings
             </button>{' '}
-            to record expenses and payments.
+            to record expenses, debts and payments.
           </p>
         )}
+        {common && editor?.type === 'entry' && <EntryEditor {...common} />}
         {common && editor?.type === 'expense' && (
           <ExpenseEditor
             key={editor.original?.id ?? 'new'}
@@ -1083,11 +1121,11 @@ export function LedgerPanel({
       </section>
       <section
         className="panel ledger-history"
-        aria-label="Expenses and payment history"
+        aria-label="Expenses, debts and payment history"
       >
         <details className="standalone-details" open={!!tripFilter}>
           <summary>
-            Expenses &amp; payment history ({document.ledger.length})
+            Expenses, debts &amp; payment history ({document.ledger.length})
           </summary>
           {filterLabel !== 'all' && (
             <p className="muted">
@@ -1260,6 +1298,13 @@ export function LedgerPanel({
                     {money(event.amountMinor)}
                   </small>
                 )}
+                {event.kind === 'debt' && (
+                  <small className="activity-caption">
+                    {partyName(document, event.debtor)} owes{' '}
+                    {partyName(document, event.creditor)}{' '}
+                    {money(event.amountMinor)} · debt
+                  </small>
+                )}
                 {event.kind === 'fund-movement' && (
                   <small className="activity-caption">
                     Moved {money(event.amountMinor)}
@@ -1318,6 +1363,14 @@ export function LedgerPanel({
                           spending.
                         </p>
                       </>
+                    )}
+                    {event.kind === 'debt' && (
+                      <p>
+                        {partyName(document, event.debtor)} owes{' '}
+                        {partyName(document, event.creditor)}{' '}
+                        {money(event.amountMinor)}. This debt does not count as
+                        spending.
+                      </p>
                     )}
                     {event.kind === 'fund-movement' && (
                       <p>

@@ -21,6 +21,41 @@ const local = (extra: Partial<LocalRecord> = {}): LocalRecord => ({
   ...extra,
 });
 describe('household sync with immutable confirmations', () => {
+  it('preserves standalone debts and merges their repayments without changing the plan', () => {
+    const entry = {
+      id: 'debt',
+      kind: 'debt' as const,
+      debtor: 'b' as const,
+      creditor: 'household' as const,
+      amountMinor: 10000,
+      date: '2026-11-10',
+      createdAt: '2026-11-10T12:00:00Z',
+      actor: 'a' as const,
+      note: 'Household is owed money',
+    };
+    const a = { ...base, ledger: [entry] };
+    const b = {
+      ...a,
+      ledger: [
+        entry,
+        {
+          id: 'repay',
+          kind: 'settlement' as const,
+          from: 'b' as const,
+          to: 'household' as const,
+          amountMinor: 3000,
+          date: '2026-11-10',
+          createdAt: '2026-11-10T13:00:00Z',
+          actor: 'b' as const,
+          note: '',
+        },
+      ],
+    };
+    expect(decodeHousehold(b).ledger).toEqual(b.ledger);
+    const merged = reconcile(local({ document: a }), { document: b, sha: 'b' });
+    expect(merged.ledger).toEqual(b.ledger);
+    expect(merged.expenses).toEqual(base.expenses);
+  });
   it('keeps test deletions when a stale device or remote copy still has the original entries', () => {
     const original = testActivityFixture();
     const cleaned = clearTestActivity(original);
@@ -137,7 +172,7 @@ describe('household GitHub format', () => {
     expect(result?.document.expenses).toEqual([]);
     expect(result?.document.transfers).toEqual([]);
   });
-  it('round trips schema v11, preserves Unicode, uses SHA and excludes secrets', async () => {
+  it('round trips schema v12, preserves Unicode, uses SHA and excludes secrets', async () => {
     let encoded = '';
     const doc = { ...base, memberNames: ['José', '愛'] as [string, string] };
     const fetcher = vi

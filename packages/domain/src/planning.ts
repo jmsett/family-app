@@ -46,7 +46,7 @@ function amount(value: number) {
 }
 export function initialHousehold(): HouseholdPlan {
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     revision: 0,
     memberNames: ['Member A', 'Member B'],
     expenses: [],
@@ -195,7 +195,7 @@ export function deleteRecurringExpense(
 export function validateHousehold(doc: HouseholdPlan): void {
   if (
     !doc ||
-    doc.schemaVersion !== 11 ||
+    doc.schemaVersion !== 12 ||
     !Number.isSafeInteger(doc.revision) ||
     doc.revision < 0 ||
     !Array.isArray(doc.expenses) ||
@@ -814,6 +814,7 @@ export function upgradeHousehold(value: unknown): HouseholdPlan {
   }
   if (next.schemaVersion === 10)
     next = { ...next, schemaVersion: 11, deletedTestEntryIds: [] };
+  if (next.schemaVersion === 11) next = { ...next, schemaVersion: 12 };
   validateHousehold(next as unknown as HouseholdPlan);
   return next as unknown as HouseholdPlan;
 }

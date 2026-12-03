@@ -83,7 +83,9 @@ export function reconcile(
       ) &&
       source.ledger.some(
         (entry) =>
-          (entry.kind === 'expense' || entry.kind === 'settlement') &&
+          (entry.kind === 'expense' ||
+            entry.kind === 'settlement' ||
+            entry.kind === 'debt') &&
           !deleted.has(entry.id) &&
           !other.ledger.some((candidate) => candidate.id === entry.id),
       )
@@ -121,7 +123,7 @@ export { same as sameHousehold };
 export function decodeHousehold(value: unknown): HouseholdPlan {
   const doc = upgradeHousehold(value);
   return {
-    schemaVersion: 11,
+    schemaVersion: 12,
     deletedTestEntryIds: [...doc.deletedTestEntryIds],
     revision: doc.revision,
     trips: doc.trips.map((t) => ({

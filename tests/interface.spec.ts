@@ -301,7 +301,7 @@ test('themed pickers select values, skip disabled options and restore focus', as
   await expect(identity).toHaveValue('0');
   await expect(identity).toBeFocused();
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page.getByLabel('Quick paid by').click();
   await page
     .getByRole('dialog')
@@ -451,7 +451,7 @@ test('Back closes a picker, protects an unfinished entry, and returns to its par
   await page.goto('/?demo=1');
   await navigate(page, 'Travel');
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page.getByLabel('Expense description').fill('Keep my draft');
   await page.getByLabel('Actual expense category', { exact: true }).click();
   await page.goBack();
@@ -508,7 +508,7 @@ test('leaving an editor through navigation does not add a duplicate parent scree
   await page.goto('/?demo=1');
   await navigate(page, 'Travel');
   await navigate(page, 'Overview');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page.getByLabel('Expense description').fill('Discard when leaving');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page

@@ -139,7 +139,9 @@ export function validateTrips(trips: TripGoal[]): void {
     )
       throw new Error('Trip budget exceeds €1,000,000.');
     if (t.archived && t.allocatedMinor !== 0)
-      throw new Error('Release the trip allocation before archiving.');
+      throw new Error(
+        'Make the savings set aside for this trip available again before archiving.',
+      );
     if (
       t.photo !== null &&
       (typeof t.photo !== 'string' ||
@@ -261,19 +263,19 @@ export function allocateTrip(
     amountMinor < 0 ||
     amountMinor > MAX_MINOR
   )
-    throw new Error('Enter a valid savings allocation.');
+    throw new Error('Enter a valid amount of savings to set aside.');
   if (
     amountMinor > trip.allocatedMinor &&
     amountMinor > tripBudget(trip).totalMinor
   )
-    throw new Error('The allocation cannot exceed the trip budget.');
+    throw new Error('The savings set aside cannot exceed the trip budget.');
   if (
     Math.max(0, amountMinor - tripSavingsSpent(doc, trip, month)) -
       tripReserved(doc, trip, month) >
     tripSavings(doc, month).unallocatedMinor
   )
     throw new Error(
-      'Not enough unallocated confirmed savings. Release another goal allocation or confirm savings first.',
+      'Not enough available confirmed savings. Reduce the savings set aside for another trip or confirm more savings first.',
     );
   const trips = doc.trips.map((t) =>
     t.id === id ? { ...t, allocatedMinor: amountMinor } : t,

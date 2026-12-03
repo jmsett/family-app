@@ -15,7 +15,7 @@ async function purchase(
   amount: string,
   preset = 'equal',
 ) {
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   const self = await page.getByLabel('Quick paid by').inputValue();
   await page
     .getByLabel('Quick paid by')
@@ -38,6 +38,122 @@ async function purchase(
   await page.getByLabel('Expense description').fill(description);
   await page.getByLabel('Expense amount', { exact: true }).fill(amount);
 }
+test('standalone debt keeps expense drafts separate, survives reload, and settles without spending', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await identity(page);
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await expect(page.getByLabel('Entry type')).toHaveValue('expense');
+  await page
+    .getByLabel('Expense description', { exact: true })
+    .fill('Keep my expense draft');
+  await page.getByLabel('Expense amount', { exact: true }).fill('10');
+  await page.getByLabel('Entry type').selectOption('debt');
+  const form = page.getByRole('form', { name: 'Add debt', exact: true });
+  await expect(form).toBeVisible();
+  await expect(
+    page.getByLabel('Actual expense category', { exact: true }),
+  ).toBeHidden();
+  await form.getByLabel('Who owes', { exact: true }).selectOption('b');
+  await form.getByLabel('Who is owed', { exact: true }).selectOption('a');
+  await expect(
+    form.getByLabel('Who is owed').locator('option[value="b"]'),
+  ).toHaveCount(0);
+  await form.getByLabel('Debt amount').fill('20');
+  await form.getByLabel('Debt description').fill('Excess money received');
+  await expect(form.locator('.debt-preview')).toHaveText(
+    'Member B owes Member A €20.00.',
+  );
+  await page.getByLabel('Entry type').selectOption('expense');
+  await expect(
+    page.getByLabel('Expense description', { exact: true }),
+  ).toHaveValue('Keep my expense draft');
+  await page.getByLabel('Entry type').selectOption('debt');
+  await expect(form.getByLabel('Debt amount')).toHaveValue('20');
+  await form.getByRole('button', { name: 'Save debt', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByTestId('balance-a')).toHaveText('+€20.00');
+  await expect(page.getByTestId('balance-b')).toHaveText('−€20.00');
+  await page.reload();
+  await expect(page.getByTestId('balance-a')).toHaveText('+€20.00');
+  await page.getByText('Spending by category', { exact: true }).click();
+  await expect(page.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  await page.locator('.ledger-history > details > summary').click();
+  const debtRow = page.getByRole('article', {
+    name: 'debt: Excess money received',
+    exact: true,
+  });
+  await expect(debtRow).toContainText('Member B owes Member A €20.00');
+  await page.getByText('Settle up', { exact: true }).click();
+  for (const [amount, balance] of [
+    ['5', '+€15.00'],
+    ['15', '€0.00'],
+  ] as const) {
+    await page
+      .getByRole('button', {
+        name: 'Record payment from Member B to Member A',
+        exact: true,
+      })
+      .click();
+    await page.getByLabel('Settlement amount').fill(amount);
+    const accepted = handleNextDialog(page, (dialog) => dialog.accept());
+    await page
+      .getByRole('button', { name: 'Record payment', exact: true })
+      .click();
+    await accepted;
+    await expect(page.getByTestId('balance-a')).toHaveText(balance);
+    await expect(page.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  }
+  await expect(page.getByTestId('balance-b')).toHaveText('€0.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
+  await expect(page.getByTestId('savings-funds')).toHaveText('€0.00');
+});
+
+test('debts can be owed by or to Household and reversed without adding expenses', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await identity(page);
+  for (const [debtor, creditor, amount, description, expected] of [
+    ['household', 'a', '40', 'Household debt', '+€40.00'],
+    ['a', 'household', '10', 'Debt to Household', '+€30.00'],
+  ] as const) {
+    await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+    await page.getByLabel('Entry type').selectOption('debt');
+    const form = page.getByRole('form', { name: 'Add debt', exact: true });
+    await form.getByLabel('Who owes', { exact: true }).selectOption(debtor);
+    await form
+      .getByLabel('Who is owed', { exact: true })
+      .selectOption(creditor);
+    await form.getByLabel('Debt amount').fill(amount);
+    await form.getByLabel('Debt description').fill(description);
+    await form.getByRole('button', { name: 'Save debt', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId('balance-a')).toHaveText(expected);
+  }
+  await expect(page.getByTestId('balance-household')).toHaveText('−€30.00');
+  await page.getByText('Spending by category', { exact: true }).click();
+  await expect(page.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  await page.locator('.ledger-history > details > summary').click();
+  const row = page.getByRole('article', {
+    name: 'debt: Debt to Household',
+    exact: true,
+  });
+  await row.locator('summary').click();
+  await row.getByRole('button', { name: 'Reverse', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Reverse recorded debt', exact: true }),
+  ).toBeVisible();
+  await page.getByLabel('Reversal reason').fill('Incorrect debt');
+  await page
+    .getByRole('button', { name: 'Record reversal', exact: true })
+    .click();
+  await expect(page.getByTestId('balance-a')).toHaveText('+€40.00');
+  await expect(page.getByTestId('balance-household')).toHaveText('−€40.00');
+  await expect(page.getByTestId('actual-spending-total')).toHaveText('€0.00');
+});
+
 test('expenses, partial repayments and corrections retain history and carry debt across months', async ({
   page,
 }, testInfo) => {
@@ -71,7 +187,7 @@ test('expenses, partial repayments and corrections retain history and carry debt
   await page.getByText('Spending by category', { exact: true }).click();
   await expect(page.getByTestId('actual-spending-total')).toHaveText('€80.00');
   await page
-    .getByText('Expenses & payment history (2)', { exact: true })
+    .getByText('Expenses, debts & payment history (2)', { exact: true })
     .click();
   await page
     .getByRole('article', { name: 'expense: Dinner', exact: true })
@@ -303,7 +419,7 @@ test('quick setups record the other payer with compact personal history and hidd
     'rgb(55, 219, 234)',
   );
   await page
-    .getByText('Expenses & payment history (1)', { exact: true })
+    .getByText('Expenses, debts & payment history (1)', { exact: true })
     .click();
   await expect(page.getByLabel('History from date')).not.toBeVisible();
   const row = page.getByRole('article', {
@@ -336,7 +452,7 @@ test('quick setups record the other payer with compact personal history and hidd
   await page.getByLabel('Your identity').selectOption('1');
   await navigate(page, 'Overview');
   await page
-    .getByText('Expenses & payment history (1)', { exact: true })
+    .getByText('Expenses, debts & payment history (1)', { exact: true })
     .click();
   await expect(
     page
@@ -565,9 +681,7 @@ test('Quick and Custom are separate and category spending assigns costs to respo
     ['household', 'household', '60', 'Home & bills', 'Household paid'],
   ];
   for (const [paidBy, kind, amount, category, description] of entries) {
-    await page
-      .getByRole('button', { name: 'Add expense', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Add entry', exact: true }).click();
     const form = page.getByRole('form', { name: 'Add expense', exact: true });
     await expect(
       form.getByRole('button', { name: 'Quick', exact: true }),
@@ -619,7 +733,7 @@ test('Quick and Custom are separate and category spending assigns costs to respo
   );
   await expect(report.locator('figcaption')).not.toContainText('Food');
   await page
-    .getByText('Expenses & payment history (8)', { exact: true })
+    .getByText('Expenses, debts & payment history (8)', { exact: true })
     .click();
   await page.getByText('Filters', { exact: true }).click();
   await page.getByLabel('History party').selectOption('a');
@@ -634,7 +748,7 @@ test('Quick and Custom are separate and category spending assigns costs to respo
   );
   await report.getByLabel('Spending scope').selectOption('household');
   await expect(report.getByTestId('actual-spending-total')).toHaveText('€0.00');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page.getByLabel('Expense description').fill('Mode switch');
   await page.getByLabel('Expense amount', { exact: true }).fill('12');
   await page.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -668,7 +782,7 @@ test('correcting in Quick preserves the other payer and assigns the corrected fu
   await page.getByRole('button', { name: 'Save expense', exact: true }).click();
   await expect(page.getByTestId('balance-a')).toHaveText('−€40.00');
   await page
-    .getByText('Expenses & payment history (1)', { exact: true })
+    .getByText('Expenses, debts & payment history (1)', { exact: true })
     .click();
   const row = page.getByRole('article', {
     name: 'expense: Other payer full cost',

@@ -168,7 +168,7 @@ test('overview uses a single member balance, compact due captions, separate pane
   ).toHaveCount(0);
   await expect(
     page.getByRole('region', {
-      name: 'Expenses and payment history',
+      name: 'Expenses, debts and payment history',
       exact: true,
     }),
   ).toBeVisible();
@@ -460,11 +460,11 @@ test('overview category pie shows whole slices, filtered totals and a readable l
   await expect(category.locator('figcaption')).toContainText('100%');
   await expect(category.locator('figcaption')).toContainText('€80.00');
   const history = page.getByRole('region', {
-    name: 'Expenses and payment history',
+    name: 'Expenses, debts and payment history',
     exact: true,
   });
   await history
-    .getByText('Expenses & payment history (6)', { exact: true })
+    .getByText('Expenses, debts & payment history (6)', { exact: true })
     .click();
   await history.getByText('Filters', { exact: true }).click();
   await history.getByLabel('History to date').fill('2026-03-31');

@@ -1,6 +1,66 @@
 import { handleNextDialog } from './helpers';
 import { expect, test } from '@playwright/test';
 import { confirm, navigate, setSavings } from './helpers';
+test('trips are ordered by date and history opens only from its icon', async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto('/');
+  await navigate(page, 'Travel');
+  for (const [name, start, end] of [
+    ['Later trip', '2027-06-01', '2027-06-03'],
+    ['Earlier trip', '2027-01-10', '2027-01-12'],
+    ['Flexible trip', '', ''],
+  ] as const) {
+    await page.getByRole('button', { name: 'Add trip', exact: true }).click();
+    const form = page.getByRole('form', { name: 'New trip', exact: true });
+    await form.getByLabel('Trip name', { exact: true }).fill(name);
+    if (start) {
+      await form.getByLabel('Trip departure').fill(start);
+      await form.getByLabel('Trip return').fill(end);
+    }
+    await form.getByRole('button', { name: 'Save trip', exact: true }).click();
+    await expect(form).toHaveCount(0);
+  }
+  await expect(page.locator('.trip-card-heading h2')).toHaveText([
+    'Earlier trip',
+    'Later trip',
+    'Flexible trip',
+  ]);
+  await expect(
+    page.getByRole('region', { name: 'Travel history', exact: true }),
+  ).toHaveCount(0);
+  const icon = page.getByRole('button', {
+    name: 'Travel history',
+    exact: true,
+  });
+  if (isMobile) await icon.tap();
+  else await icon.click();
+  const history = page.getByRole('dialog', {
+    name: 'Travel history',
+    exact: true,
+  });
+  await expect(history).toBeVisible();
+  await history.getByLabel('Travel chart measure').click();
+  await page
+    .getByRole('dialog', { name: 'Travel chart measure', exact: true })
+    .getByRole('option', { name: 'Money spent', exact: true })
+    .click();
+  await expect(history.getByLabel('Travel chart measure')).toHaveValue(
+    'spentMinor',
+  );
+  await page.goBack();
+  await expect(history).toHaveCount(0);
+  await expect(icon).toBeFocused();
+  await icon.click();
+  await page.keyboard.press('Escape');
+  await expect(history).toHaveCount(0);
+  await expect(page.locator('.travel-page')).not.toContainText('earmarked');
+  await expect(page.locator('.travel-page')).toContainText(
+    'set aside for trips',
+  );
+});
+
 test('trip costs align, explanations stay in Details, and solo travelers and flight modes persist', async ({
   page,
 }) => {
@@ -121,6 +181,10 @@ test('travel comparison overlays completed trips on all trips and expenses filte
     name: 'Travel history',
     exact: true,
   });
+  await expect(chart).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Travel history', exact: true })
+    .click();
   for (const [index, completed, all] of [
     [0, '1', '2'],
     [1, '1', '2'],
@@ -146,6 +210,10 @@ test('travel comparison overlays completed trips on all trips and expenses filte
     await chart.locator('.travel-bar-completed').first().getAttribute('height'),
   );
   expect(dashed).toBe(solid * 2);
+  await page
+    .getByRole('dialog', { name: 'Travel history', exact: true })
+    .getByRole('button', { name: 'Close dialog' })
+    .click();
   for (const [tripName, description, amount] of [
     ['Solo past', 'Solo hotel', '100'],
     ['Joint planned', 'Joint booking', '60'],
@@ -155,9 +223,7 @@ test('travel comparison overlays completed trips on all trips and expenses filte
       exact: true,
     });
     await trip.getByRole('button', { name: 'Expenses', exact: true }).click();
-    await page
-      .getByRole('button', { name: 'Add expense', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Add entry', exact: true }).click();
     await page
       .getByLabel('Expense description', { exact: true })
       .fill(description);
@@ -171,6 +237,9 @@ test('travel comparison overlays completed trips on all trips and expenses filte
       .click();
     await navigate(page, 'Travel');
   }
+  await page
+    .getByRole('button', { name: 'Travel history', exact: true })
+    .click();
   await chart.getByLabel('Travel chart measure').selectOption('spentMinor');
   for (const [index, completed, all] of [
     [0, '€100.00', '€160.00'],
@@ -188,6 +257,10 @@ test('travel comparison overlays completed trips on all trips and expenses filte
         .getByTestId('travel-all-value'),
     ).toHaveText(all);
   }
+  await page
+    .getByRole('dialog', { name: 'Travel history', exact: true })
+    .getByRole('button', { name: 'Close dialog' })
+    .click();
   await page.reload();
   await page.locator('.ledger-history > details > summary').click();
   await page.locator('.history-filter-options > summary').click();
@@ -214,7 +287,7 @@ test('travel comparison overlays completed trips on all trips and expenses filte
   ).toBeVisible();
 });
 
-test('joint trip goals budget dates, earmark savings once, retain photos and labels, filter expenses and archive', async ({
+test('joint trip goals budget dates, set aside savings once, retain photos and labels, filter expenses and archive', async ({
   page,
 }, testInfo) => {
   await page.goto('/');
@@ -268,11 +341,11 @@ test('joint trip goals budget dates, earmark savings once, retain photos and lab
     '0',
   );
   await card
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('884');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('884');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
   await expect(card.getByRole('progressbar')).toHaveAttribute(
     'aria-valuenow',
@@ -297,7 +370,7 @@ test('joint trip goals budget dates, earmark savings once, retain photos and lab
   await expect(
     page.getByRole('heading', { name: 'Overview', exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page
     .getByLabel('Expense description', { exact: true })
     .fill('Rome dinner');
@@ -350,7 +423,7 @@ test('joint trip goals budget dates, earmark savings once, retain photos and lab
     .click();
   await handledDialog1;
   await expect(renamed).toHaveCount(0);
-  await expect(page.getByText(/€0.00 earmarked/)).toBeVisible();
+  await expect(page.getByText(/€0.00 set aside for trips/)).toBeVisible();
   await page.getByText('Archived trips (1)', { exact: true }).click();
   await page.getByRole('button', { name: 'Restore trip', exact: true }).click();
   await expect(renamed.getByRole('progressbar')).toHaveAttribute(
@@ -376,11 +449,11 @@ test('undated goals use estimated days, block double allocation, protect drafts 
   });
   await expect(first).toContainText('Dates flexible');
   await first
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('400');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('400');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
   await page.getByRole('button', { name: 'Add trip', exact: true }).click();
   await page.getByLabel('Trip name', { exact: true }).fill('Second holiday');
@@ -402,27 +475,27 @@ test('undated goals use estimated days, block double allocation, protect drafts 
     exact: true,
   });
   await second
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('101');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('101');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
-  await expect(page.getByRole('alert')).toContainText('Not enough unallocated');
+  await expect(page.getByRole('alert')).toContainText('Not enough available');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await first
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('0');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('0');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
   await second
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('500');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('500');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
-  await expect(page.getByText(/€0.00 unallocated joint savings/)).toBeVisible();
+  await expect(page.getByText(/€0.00 joint savings available/)).toBeVisible();
 });

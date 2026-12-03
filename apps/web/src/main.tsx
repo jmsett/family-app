@@ -46,6 +46,7 @@ import { TestActivityCleanup } from './TestActivityCleanup';
 import { decodeHousehold } from './household-sync';
 const demoMode =
   new URLSearchParams(window.location.search).get('demo') === '1';
+const SHOW_SAMPLE_HOUSEHOLD = false;
 
 const money = (value: number) =>
   new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' }).format(
@@ -1436,7 +1437,7 @@ function App() {
           )}
           <div className="settings-pane" hidden={view !== 'settings'}>
             <AppearancePanel {...appearance} />
-            {!demoMode && (
+            {SHOW_SAMPLE_HOUSEHOLD && !demoMode && (
               <section className="panel">
                 <h2>Sample household</h2>
                 <p className="muted">

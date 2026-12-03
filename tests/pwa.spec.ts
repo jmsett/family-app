@@ -76,7 +76,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await expect(page.getByTestId('savings-funds')).toHaveText('€200.00');
   await page.reload();
   await expect(page.getByTestId('savings-funds')).toHaveText('€200.00');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await expect(page.getByLabel('Quick paid by')).toBeVisible();
   await expect(page.getByLabel('Quick expense type')).toBeVisible();
   await expect(page.getByLabel('Split method')).toHaveCount(0);
@@ -177,11 +177,11 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
     exact: true,
   });
   await offlineTrip
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('50');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('50');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
   await expect(offlineTrip).toContainText('€50.00 / €2,213.50');
   await page.reload();
@@ -371,7 +371,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     [second, 'Offline tickets', '10'],
   ] as const) {
     await device
-      .getByRole('button', { name: 'Add expense', exact: true })
+      .getByRole('button', { name: 'Add entry', exact: true })
       .click();
     await device.getByLabel('Expense description').fill(description);
     await device.getByLabel('Expense amount', { exact: true }).fill(amount);
@@ -478,9 +478,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     .click();
   await handledDialog6;
   await expect(page.getByTestId('savings-funds')).toHaveText('€105.00');
-  await second
-    .getByRole('button', { name: 'Add expense', exact: true })
-    .click();
+  await second.getByRole('button', { name: 'Add entry', exact: true }).click();
   await second.getByLabel('Expense description').fill('Stale device snack');
   await second.getByLabel('Expense amount', { exact: true }).fill('2');
   await second
@@ -559,11 +557,11 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await page.getByLabel('Completed trip', { exact: true }).check();
   await page.getByRole('button', { name: 'Save trip', exact: true }).click();
   await page
-    .getByRole('button', { name: 'Allocate savings', exact: true })
+    .getByRole('button', { name: 'Set aside savings', exact: true })
     .click();
-  await page.getByLabel('Trip allocated savings', { exact: true }).fill('100');
+  await page.getByLabel('Trip savings set aside', { exact: true }).fill('100');
   await page
-    .getByRole('button', { name: 'Save allocation', exact: true })
+    .getByRole('button', { name: 'Save trip savings', exact: true })
     .click();
   await context.setOffline(false);
   await navigate(page, 'Settings');
@@ -675,7 +673,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   expect(uploaded.ledger).toHaveLength(5);
   expect(uploaded.transfers).toHaveLength(3);
   expect(uploaded.transferRetractions).toHaveLength(1);
-  expect(uploaded.schemaVersion).toBe(11);
+  expect(uploaded.schemaVersion).toBe(12);
   // A second device's old ledger must not restore explicitly deleted test data.
   await context.setOffline(true);
   await secondContext.setOffline(true);
@@ -735,6 +733,70 @@ test('devices synchronize plans, recover conflicts and merge independent offline
       exact: true,
     }),
   ).toBeDisabled();
+  // A standalone debt created offline synchronizes without becoming spending.
+  await second.getByText('Sync & backups', { exact: true }).click();
+  await context.setOffline(true);
+  await navigate(page, 'Overview');
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
+  await page.getByLabel('Entry type').selectOption('debt');
+  const debtForm = page.getByRole('form', { name: 'Add debt', exact: true });
+  await debtForm.getByLabel('Who owes', { exact: true }).selectOption('b');
+  await debtForm
+    .getByLabel('Who is owed', { exact: true })
+    .selectOption('household');
+  await debtForm.getByLabel('Debt amount').fill('25');
+  await debtForm.getByLabel('Debt description').fill('Excess household money');
+  await debtForm
+    .getByRole('button', { name: 'Save debt', exact: true })
+    .click();
+  await expect(debtForm).toHaveCount(0);
+  await context.setOffline(false);
+  await navigate(page, 'Settings');
+  await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await expect(status(page)).toContainText('Synced with');
+  await second.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await expect(status(second)).toContainText('Synced with');
+  await navigate(second, 'Overview');
+  await expect(second.getByTestId('balance-b')).toHaveText('−€25.00');
+  await expect(second.getByTestId('balance-household')).toHaveText('+€25.00');
+  await second.getByText('Spending by category', { exact: true }).click();
+  await expect(second.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  await second.getByText('Settle up', { exact: true }).click();
+  await second
+    .getByRole('button', {
+      name: 'Record payment from Member B to Household',
+      exact: true,
+    })
+    .click();
+  await second.getByLabel('Settlement amount').fill('10');
+  const acceptedDebtPayment = handleNextDialog(second, (dialog) =>
+    dialog.accept(),
+  );
+  await second
+    .getByRole('button', { name: 'Record payment', exact: true })
+    .click();
+  await acceptedDebtPayment;
+  await expect(second.getByTestId('balance-b')).toHaveText('−€15.00');
+  await expect(second.getByTestId('actual-spending-total')).toHaveText('€0.00');
+  await navigate(second, 'Settings');
+  await second.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await expect(status(second)).toContainText('Synced with');
+  const withDebt = JSON.parse(
+    Buffer.from(remote!.content, 'base64').toString('utf8'),
+  );
+  expect(
+    withDebt.ledger.filter(
+      (entry: { kind: string }) => entry.kind === 'expense',
+    ),
+  ).toHaveLength(0);
+  expect(
+    withDebt.ledger.find((entry: { kind: string }) => entry.kind === 'debt'),
+  ).toMatchObject({
+    debtor: 'b',
+    creditor: 'household',
+    amountMinor: 2500,
+    note: 'Excess household money',
+  });
   await secondContext.close();
 });
 

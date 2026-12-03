@@ -276,7 +276,7 @@ export function Investments({
               Rates stay constant for the full term; refinancing and income
               changes are not modeled.
             </p>
-            <details className="calculator-options">
+            <details className="calculator-options calculation-details">
               <summary>Calculation details</summary>
               <p>
                 Monthly loan payment = max(0, household monthly net income ×

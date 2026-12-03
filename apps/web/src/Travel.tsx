@@ -21,6 +21,7 @@ import { formatMoney as money } from './SignedMoney';
 import { ProgressBar } from './ProgressBar';
 import { prepareTripPhoto } from './trip-photo';
 import { TravelComparison } from './TravelComparison';
+import { Modal } from './Modal';
 type Commit = (doc: HouseholdPlan) => Promise<boolean>;
 const inputAmount = (n: number) => (n / 100).toFixed(2);
 function TripEditor({
@@ -565,7 +566,7 @@ function AllocationEditor({
   return (
     <form
       className="trip-allocation"
-      aria-label={`Allocate savings to ${trip.name}`}
+      aria-label={`Set aside savings for ${trip.name}`}
       onSubmit={async (e) => {
         e.preventDefault();
         setError('');
@@ -583,17 +584,17 @@ function AllocationEditor({
     >
       <fieldset disabled={disabled}>
         <label>
-          Total savings earmarked for this trip (€)
+          Total savings set aside for this trip (€)
           <input
-            aria-label="Trip allocated savings"
+            aria-label="Trip savings set aside"
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
         </label>
         <small>
-          {money(available)} unallocated in joint savings. Set zero to release
-          this goal’s allocation. This does not move money.
+          {money(available)} available in joint savings. Set zero to make these
+          savings available again. This does not move money.
         </small>
         <button
           className="text-button"
@@ -604,7 +605,7 @@ function AllocationEditor({
             )
           }
         >
-          Allocate available savings
+          Set aside available savings
         </button>
         {error && (
           <p className="validation" role="alert">
@@ -613,7 +614,7 @@ function AllocationEditor({
         )}
         <div className="entry-actions">
           <button className="primary" type="submit">
-            Save allocation
+            Save trip savings
           </button>
           <button className="text-button" type="button" onClick={close}>
             Cancel
@@ -640,6 +641,7 @@ export function Travel({
 }) {
   const [editor, setEditor] = useState<TripGoal | 'new' | null>(null),
     [allocation, setAllocation] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const savings = tripSavings(document, today.slice(0, 7));
   const editing = editor !== null || allocation !== null;
   useBackLayer(
@@ -652,34 +654,79 @@ export function Travel({
   );
   useEffect(() => onDirty(editing), [editing, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
-  const active = document.trips.filter((t) => !t.archived),
-    archived = document.trips.filter((t) => t.archived);
+  const ordered = [...document.trips].sort(
+    (a, b) =>
+      (a.startDate ?? '9999').localeCompare(b.startDate ?? '9999') ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id),
+  );
+  const active = ordered.filter((t) => !t.archived),
+    archived = ordered.filter((t) => t.archived);
   return (
     <div className="travel-page">
       <section className="panel trip-savings-summary">
         <div>
           <h2>Travel goals</h2>
           <small>
-            {money(savings.unallocatedMinor)} unallocated joint savings ·{' '}
-            {money(savings.allocatedMinor)} earmarked
+            <span>
+              {money(savings.unallocatedMinor)} joint savings available
+            </span>
+            <span>{money(savings.allocatedMinor)} set aside for trips</span>
           </small>
         </div>
-        <button
-          className="trip-add primary"
-          aria-label="Add trip"
-          title="Add trip"
-          disabled={disabled || editing}
-          onClick={() => setEditor('new')}
-        >
-          +
-        </button>
+        <div className="trip-toolbar-actions">
+          <button
+            type="button"
+            className="trip-history-button secondary"
+            aria-label="Travel history"
+            title="Travel history"
+            aria-haspopup="dialog"
+            aria-expanded={historyOpen}
+            disabled={editing}
+            onClick={() => setHistoryOpen(true)}
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 11a9 9 0 1 1 2.7 7.4M3 4v7h7M12 7v5l3 2" />
+            </svg>
+          </button>
+          <button
+            className="trip-add primary"
+            aria-label="Add trip"
+            title="Add trip"
+            disabled={disabled || editing}
+            onClick={() => setEditor('new')}
+          >
+            +
+          </button>
+        </div>
       </section>
-      <TravelComparison document={document} today={today} />
+      {historyOpen && (
+        <Modal
+          title="Travel history"
+          className="travel-history-dialog"
+          onDismiss={() => setHistoryOpen(false)}
+        >
+          {() => (
+            <div className="travel-history-content">
+              <TravelComparison document={document} today={today} />
+            </div>
+          )}
+        </Modal>
+      )}
       {savings.shortfallMinor > 0 && (
         <p className="message error" role="alert">
-          Savings are {money(savings.shortfallMinor)} below the total earmarked
-          for trips. Release allocations or confirm more savings; earmarks do
-          not reserve money at the bank.
+          Savings are {money(savings.shortfallMinor)} below the amount set aside
+          for trips. Reduce the amount set aside or confirm more savings.
         </p>
       )}
       {editor && (
@@ -695,8 +742,8 @@ export function Travel({
       {!active.length && !editor && (
         <section className="panel">
           <p className="muted">
-            Plan a destination, choose who’s going, then earmark confirmed
-            savings with +.
+            Add a trip with +, choose who’s going, then set aside savings for
+            it.
           </p>
         </section>
       )}
@@ -796,7 +843,7 @@ export function Travel({
                 disabled={disabled || editing}
                 onClick={() => setAllocation(trip.id)}
               >
-                Allocate savings
+                Set aside savings
               </button>
               <button
                 className="text-button"
@@ -858,10 +905,10 @@ export function Travel({
               <small>Expense label: {trip.label}</small>
               <p className="muted">
                 Funding includes the amount already paid from savings. The
-                remaining earmark is part of joint savings, not additional cash
-                or a payment. Tagged savings-funded purchases consume the
-                earmark; reversed purchases restore it. Personal expenses do not
-                use joint savings.
+                savings set aside are part of joint savings, not additional cash
+                or a payment. Tagged savings-funded purchases consume the amount
+                set aside; reversed purchases restore it. Personal expenses do
+                not use joint savings.
               </p>
               <button
                 className="text-button"
@@ -869,7 +916,7 @@ export function Travel({
                 onClick={async () => {
                   if (
                     await confirmAction(
-                      `Archive ${trip.name} and release ${money(trip.allocatedMinor)} earmarked savings?`,
+                      `Archive ${trip.name} and make ${money(trip.allocatedMinor)} set-aside savings available again?`,
                     )
                   )
                     void commit({

@@ -129,6 +129,10 @@ export function buildHistory(
         c[event.fund ?? 'operating'] += event.amountMinor;
         c.household -= event.amountMinor;
       }
+    } else if (event.kind === 'debt') {
+      c.household +=
+        (event.creditor === 'household' ? event.amountMinor : 0) -
+        (event.debtor === 'household' ? event.amountMinor : 0);
     } else {
       c[event.from] -= event.amountMinor;
       if (event.to !== 'external') c[event.to] += event.amountMinor;

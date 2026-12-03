@@ -287,7 +287,7 @@ test('recurring edits apply forward or across all months and deleting removes pl
   await expect(page.locator('.message.success')).toBeVisible();
   await confirm(page, '0');
   await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
-  await page.getByRole('button', { name: 'Add expense', exact: true }).click();
+  await page.getByRole('button', { name: 'Add entry', exact: true }).click();
   await page
     .getByLabel('Expense description', { exact: true })
     .fill('Recorded rent payment');

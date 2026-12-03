@@ -5,6 +5,7 @@ import type {
   LedgerEvent,
   Party,
   PostedExpense,
+  RecordedDebt,
   Shares,
   SplitMode,
 } from '@family/shared';
@@ -54,6 +55,10 @@ export function applyTestDeletions(
 ): LedgerEvent[] {
   const entries = new Map(ledger.map((entry) => [entry.id, entry]));
   for (const entry of ledger) {
+    if (entry.kind === 'debt' && deletedIds.has(entry.id))
+      throw new Error(
+        'Test cleanup cannot delete standalone debts. Reverse an incorrect debt instead.',
+      );
     if (entry.kind === 'fund-movement' && deletedIds.has(entry.id))
       throw new Error('Test cleanup cannot delete fund movements.');
     if (
@@ -174,6 +179,14 @@ export function canonicalEvent(event: LedgerEvent): string {
       amountMinor: event.amountMinor,
       note: event.note,
     });
+  if (event.kind === 'debt')
+    return JSON.stringify({
+      ...base,
+      debtor: event.debtor,
+      creditor: event.creditor,
+      amountMinor: event.amountMinor,
+      note: event.note,
+    });
   return JSON.stringify({
     ...base,
     targetId: event.targetId,
@@ -254,6 +267,18 @@ export function validateLedger(events: LedgerEvent[]): void {
         throw new Error(
           'Choose different settlement parties and a positive amount.',
         );
+    } else if (event.kind === 'debt') {
+      if (
+        !PARTIES.includes(event.debtor) ||
+        !PARTIES.includes(event.creditor) ||
+        event.debtor === event.creditor ||
+        !positive(event.amountMinor) ||
+        typeof event.note !== 'string' ||
+        event.note.length > 200
+      )
+        throw new Error(
+          'Choose who owes, who is owed, and a positive debt amount.',
+        );
     } else if (event.kind === 'fund-movement') {
       if (
         !['operating', 'savings'].includes(event.from) ||
@@ -325,14 +350,16 @@ export function validateLedger(events: LedgerEvent[]): void {
 export function activeEntries(
   events: LedgerEvent[],
   through = '2100-12-31',
-): (PostedExpense | DebtSettlement | FundMovement)[] {
+): (PostedExpense | RecordedDebt | DebtSettlement | FundMovement)[] {
   const reversed = new Set(
     events
       .filter((e) => e.kind === 'reversal' && e.date <= through)
       .map((e) => (e.kind === 'reversal' ? e.targetId : '')),
   );
   return events.filter(
-    (event): event is PostedExpense | DebtSettlement | FundMovement =>
+    (
+      event,
+    ): event is PostedExpense | RecordedDebt | DebtSettlement | FundMovement =>
       event.kind !== 'reversal' &&
       event.date <= through &&
       !reversed.has(event.id),
@@ -352,6 +379,9 @@ export function netBalances(events: LedgerEvent[]): Record<Party, number> {
     } else if (event.kind === 'settlement') {
       balances[event.from] += event.amountMinor;
       balances[event.to] -= event.amountMinor;
+    } else if (event.kind === 'debt') {
+      balances[event.creditor] += event.amountMinor;
+      balances[event.debtor] -= event.amountMinor;
     }
   }
   return balances;
@@ -391,6 +421,11 @@ export function settlementLimit(
     } else if (entry.kind === 'settlement') {
       if (entry.from === from && entry.to === to) direct -= entry.amountMinor;
       if (entry.from === to && entry.to === from) direct += entry.amountMinor;
+    } else if (entry.kind === 'debt') {
+      if (entry.debtor === from && entry.creditor === to)
+        direct += entry.amountMinor;
+      if (entry.debtor === to && entry.creditor === from)
+        direct -= entry.amountMinor;
     }
   }
   return Math.max(
@@ -484,6 +519,11 @@ export function memberImpact(
     return (
       (event.from === member ? event.amountMinor : 0) -
       (event.to === member ? event.amountMinor : 0)
+    );
+  if (event.kind === 'debt')
+    return (
+      (event.creditor === member ? event.amountMinor : 0) -
+      (event.debtor === member ? event.amountMinor : 0)
     );
   return 0;
 }

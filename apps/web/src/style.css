@@ -2190,6 +2190,10 @@ nav button.nav-icon {
   border-bottom: 1px solid var(--border);
   padding-bottom: 12px;
 }
+.calculation-details {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
 .calculator-options summary {
   min-height: 48px;
   padding-block: 14px;
@@ -2304,12 +2308,58 @@ nav button.nav-icon {
 .trip-savings-summary h2 {
   margin-bottom: 8px;
 }
+.trip-savings-summary > div:first-child {
+  min-width: 0;
+}
+.trip-savings-summary small > span {
+  display: block;
+  line-height: 1.6;
+}
 .trip-add {
   width: 48px;
   min-width: 48px;
   font-size: 28px;
   padding: 0;
   flex-shrink: 0;
+}
+.trip-toolbar-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.trip-history-button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0;
+}
+.travel-history-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+.travel-history-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.travel-history-content .travel-comparison {
+  border: 0;
+  border-radius: 0;
+}
+.travel-history-content .travel-comparison h2 {
+  display: none;
+}
+.entry-type {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+.debt-preview {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
 }
 .trip-card-heading {
   align-items: flex-start;
