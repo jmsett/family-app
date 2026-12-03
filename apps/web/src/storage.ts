@@ -5,6 +5,7 @@ import {
   upgradeHousehold,
   canonicalEvent,
   applyTestDeletions,
+  compareFreshStarts,
 } from '@family/domain';
 import type { BudgetDraft, HouseholdPlan } from '@family/shared';
 
@@ -13,6 +14,25 @@ export interface LocalRecord {
   base: HouseholdPlan | null;
   sha: string | null;
   pending: boolean;
+}
+export interface FreshStartBackup {
+  id: string;
+  source: 'device' | 'github';
+  savedAt: string;
+  document: HouseholdPlan;
+}
+function freshStartBackup(
+  document: HouseholdPlan,
+  source: FreshStartBackup['source'],
+  nextStartId: string,
+  version = String(document.revision),
+): FreshStartBackup {
+  return {
+    id: `fresh-start-backup:${nextStartId}:${source}:${version}`,
+    source,
+    savedAt: new Date().toISOString(),
+    document,
+  };
 }
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -129,6 +149,26 @@ export async function writeRecord(
             return;
           }
         }
+        if (current) {
+          const relation = compareFreshStarts(current.document, next.document);
+          if (relation === 'ahead' || relation === 'conflict') {
+            failure =
+              'An older or different fresh start cannot replace this household. Export both copies for review.';
+            tx.abort();
+            return;
+          }
+          if (relation === 'behind') {
+            // Retain the superseded device copy in the same atomic transaction.
+            const backup = freshStartBackup(
+              current.document,
+              'device',
+              next.document.freshStarts.at(-1)!.id,
+            );
+            store.put(backup, backup.id);
+            store.put(next, 'current');
+            return;
+          }
+        }
         if (
           current?.document.recurringPostingStartMonth &&
           (!next.document.recurringPostingStartMonth ||
@@ -242,4 +282,71 @@ export async function saveHousehold(
   };
   await writeRecord(next, document.revision);
   return next.document;
+}
+
+/** Save a remote copy before a fresh start supersedes it on GitHub. */
+export async function archiveHousehold(
+  document: HouseholdPlan,
+  nextStartId: string,
+  sha: string | null,
+): Promise<void> {
+  validateHousehold(document);
+  const backup = freshStartBackup(
+    document,
+    'github',
+    nextStartId,
+    sha ?? String(document.revision),
+  );
+  const db = await open();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('household', 'readwrite');
+      const store = tx.objectStore('household');
+      const request = store.get(backup.id);
+      request.onsuccess = () => {
+        if (!request.result) store.put(backup, backup.id);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () =>
+        reject(
+          new Error(
+            'Could not retain the GitHub backup. The fresh start has not been uploaded.',
+          ),
+        );
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function readFreshStartBackups(): Promise<FreshStartBackup[]> {
+  const db = await open();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('household', 'readonly');
+      const request = tx.objectStore('household').getAll();
+      tx.oncomplete = () => {
+        try {
+          resolve(
+            (request.result as (LocalRecord | FreshStartBackup)[])
+              .filter(
+                (entry): entry is FreshStartBackup =>
+                  'id' in entry && entry.id.startsWith('fresh-start-backup:'),
+              )
+              .map((entry) => ({
+                ...entry,
+                document: upgradeHousehold(entry.document),
+              }))
+              .sort((a, b) => b.savedAt.localeCompare(a.savedAt)),
+          );
+        } catch {
+          reject(new Error('Could not read a saved fresh-start backup.'));
+        }
+      };
+      tx.onabort = tx.onerror = () =>
+        reject(new Error('Could not read fresh-start backups.'));
+    });
+  } finally {
+    db.close();
+  }
 }

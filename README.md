@@ -65,6 +65,16 @@ If all recorded expenses and settlements are test data, open **Settings → Remo
 
 Deleted IDs synchronize so an older device copy cannot restore test entries. If a stale device added new activity during cleanup, synchronization stops for review and preserves both copies. Schema 11 adds this deletion history; earlier data upgrades without removing any entries. Existing backups and private repository history may still contain the earlier test data. This action operates on all expenses and settlements, so use it before entering real activity.
 
+## Start fresh across devices
+
+Open **Settings → Start fresh** to keep names, monthly budgets, income history, recurring schedules and corrections, funding rules, legacy targets, and trip plans while clearing all financial activity: expenses, standalone debts, repayments, fund movements, contribution confirmations/retractions and test deletion history. Trip savings allocations reset to zero. Identity, appearance and the GitHub connection remain on each device.
+
+Choose the first eligible due date for automatic bills. The default is today; due dates before it stay cleared, including earlier dates in the same month. The panel previews payments that will be added immediately. Contributions must be confirmed again to establish recorded fund balances. A JSON backup downloads before the reset, and the previous device copy is retained atomically in **Start fresh → Backups**. These backups can be exported and do not contain credentials.
+
+The fresh JSON synchronizes through the existing GitHub connection. A reset history identifies descendants, so devices with older data adopt the fresh household without merging old activity or unsynced plan changes back in. Their previous device copies are retained in Backups before replacement. The device publishing a reset also retains the GitHub copy before overwriting it. Backups stay on the device where they were captured, outside the synchronized household; browser storage clearing removes them, so export any copy you need to keep. Existing GitHub history remains.
+
+Independent activity created after the same reset still merges normally. Concurrent, different fresh starts stop synchronization for review instead of choosing one by its timestamp. Refresh all devices to this version before using the feature. Schema 14 adds reset ancestry and an exact automatic-payment cutoff; migration itself clears nothing.
+
 ## Travel savings goals
 
 Open the **airplane / Travel** tab and press **+**. Trips are ordered by departure date from earliest to latest, with undated trips last; archived trips use the same order. Each destination gets its own panel with a large funded percentage, one joint-savings progress bar, remaining amount and optional picture. Funding comes from confirmed joint savings; no individual progress bars or additional transfers are created.
@@ -136,11 +146,11 @@ Back first dismisses an open picker, confirmation or Manage menu. An unfinished 
 Following the existing `nunz-app` approach:
 
 - **family-app (public):** React/TypeScript source and static PWA hosted on GitHub Pages. No household records or credentials in source or deployment artifacts.
-- **family-data (private):** A schema-v12 household document at `household.json` containing recurring schedules and effective-month corrections, effective savings targets, monthly income history, funding rules, travel goals/savings set aside/photos, transfer confirmations and their retractions, immutable expense/repayment/fund-movement/reversal events and preserved earlier drafts, synchronized through GitHub's Contents API. No production API server, SQLite database or VPN is needed.
+- **family-data (private):** A schema-v14 household document at `household.json` containing recurring schedules and effective-month corrections, effective savings targets, monthly income history, funding rules, travel goals/savings set aside/photos, transfer confirmations and their retractions, immutable expense/repayment/fund-movement/reversal events and preserved earlier drafts, synchronized through GitHub's Contents API. No production API server, SQLite database or VPN is needed.
 - **Devices:** IndexedDB saves work offline. Each device uses a separate expiring fine-grained token scoped only to `family-data` with Contents read/write. Enter it only in the PWA. After checking private-repository access, the app saves the token in a separate device-only IndexedDB database and reconnects automatically when reopened. Disconnect removes the saved token. Tokens are never exported or synchronized.
 - **Conflicts:** independent member confirmations and retractions merge by stable IDs, without double counting or restoring a retracted transfer from an older device. Concurrent divergent plan edits require review. Independent expense and repayment events merge by immutable ID. Remote recovery can replace unsynced plan settings, but retains device financial history; conflicting amounts for the same confirmation are blocked. SHA guards all writes.
 
-Schema-v2/v3/v4/v5/v6/v7/v8/v9/v10/v11/v12 documents upgrade automatically to v13, preserving recorded amounts, ledger history, device credentials and appearance. Missing income/rule/trip/recurring-change lists start empty during migration, retaining the fixed method and existing history. Retractions retain the original confirmation; a later confirmation is a new record. Update all devices before using the new funding controls.
+Schema-v2/v3/v4/v5/v6/v7/v8/v9/v10/v11/v12/v13 documents upgrade automatically to v14, preserving recorded amounts, ledger history, device credentials and appearance. Missing income/rule/trip/recurring-change lists start empty during migration, retaining the fixed method and existing history. Retractions retain the original confirmation; a later confirmation is a new record. Update all devices before using the new funding controls.
 
 See [plan.md](plan.md), [architecture](docs/architecture.md) and [milestone.md](milestone.md). The owner authorized this expense/settlement pass; remaining financial milestones still require review.
 

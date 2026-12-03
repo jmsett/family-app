@@ -748,7 +748,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   expect(uploaded.ledger).toHaveLength(5);
   expect(uploaded.transfers).toHaveLength(3);
   expect(uploaded.transferRetractions).toHaveLength(1);
-  expect(uploaded.schemaVersion).toBe(13);
+  expect(uploaded.schemaVersion).toBe(14);
   // A second device's old ledger must not restore explicitly deleted test data.
   await context.setOffline(true);
   await secondContext.setOffline(true);

@@ -1,5 +1,6 @@
 import {
   canonicalHousehold,
+  compareFreshStarts,
   migrateLegacyDrafts,
   validateHousehold,
   upgradeHousehold,
@@ -38,6 +39,13 @@ export function reconcile(
       );
     return local.document;
   }
+  const reset = compareFreshStarts(local.document, remote.document);
+  if (reset === 'behind') return remote.document;
+  if (reset === 'ahead') return local.document;
+  if (reset === 'conflict')
+    throw new SyncConflict(
+      'Different fresh starts were made on the devices. Both copies are preserved. Export both households for review before syncing.',
+    );
   let result = remote.document;
   if (
     !recover &&
@@ -131,7 +139,14 @@ export { same as sameHousehold };
 export function decodeHousehold(value: unknown): HouseholdPlan {
   const doc = upgradeHousehold(value);
   return {
-    schemaVersion: 13,
+    schemaVersion: 14,
+    freshStarts: doc.freshStarts.map(
+      ({ id, createdAt, recurringFromDate }) => ({
+        id,
+        createdAt,
+        recurringFromDate,
+      }),
+    ),
     recurringPostingStartMonth: doc.recurringPostingStartMonth,
     deletedTestEntryIds: [...doc.deletedTestEntryIds],
     revision: doc.revision,

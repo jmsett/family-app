@@ -45,6 +45,7 @@ import { NavIcon } from './NavIcon';
 import { Investments } from './Investments';
 import { Travel } from './Travel';
 import { TestActivityCleanup } from './TestActivityCleanup';
+import { FreshStartPanel } from './FreshStartPanel';
 import { HistoryButton } from './HistoryButton';
 import { decodeHousehold } from './household-sync';
 const demoMode =
@@ -307,8 +308,10 @@ function MonthlyPlan({
               Due payments are added automatically as household expenses from
               operating funds, with their category and labels. Missed due dates
               are caught up when you open the app.
-              {document.recurringPostingStartMonth &&
-                ` Automatic entries start in ${monthName(document.recurringPostingStartMonth)}.`}{' '}
+              {document.freshStarts.at(-1)
+                ? ` Automatic bills are included from ${document.freshStarts.at(-1)!.recurringFromDate}.`
+                : document.recurringPostingStartMonth &&
+                  ` Automatic entries start in ${monthName(document.recurringPostingStartMonth)}.`}{' '}
               Correct or reverse a recorded payment in Home history.
             </p>
           </details>
@@ -1074,6 +1077,14 @@ function Settings({
         commit={commit}
         onBusy={setCleanupBusy}
       />
+      {!demoMode && (
+        <FreshStartPanel
+          document={document}
+          disabled={disabled || dirty}
+          commit={commit}
+          onBusy={setCleanupBusy}
+        />
+      )}
       {document.legacyDrafts.length > 0 && (
         <details className="schedule-history">
           <summary>

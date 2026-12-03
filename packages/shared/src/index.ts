@@ -61,7 +61,8 @@ export interface FundingRetraction {
   retractedAt: string;
 }
 export interface HouseholdPlan {
-  schemaVersion: 13;
+  schemaVersion: 14;
+  freshStarts: FreshStart[];
   recurringPostingStartMonth: string | null;
   revision: number;
   memberNames: [string, string];
@@ -76,6 +77,11 @@ export interface HouseholdPlan {
   legacyDrafts: BudgetDraft[];
   ledger: LedgerEvent[];
   deletedTestEntryIds: string[];
+}
+export interface FreshStart {
+  id: string;
+  createdAt: string;
+  recurringFromDate: string;
 }
 export interface TripGoal {
   id: string;

@@ -98,3 +98,53 @@ export function testActivityFixture(): HouseholdPlan {
   ];
   return { ...doc, ledger };
 }
+
+export function freshStartFixture(): HouseholdPlan {
+  const document = testActivityFixture();
+  return {
+    ...document,
+    deletedTestEntryIds: ['previously-deleted-test'],
+    ledger: [
+      ...document.ledger,
+      {
+        id: 'standalone-debt',
+        kind: 'debt',
+        debtor: 'a',
+        creditor: 'household',
+        amountMinor: 2000,
+        note: 'Old debt',
+        actor: 'a',
+        date: '2026-11-02',
+        createdAt: '2026-11-02T12:00:00Z',
+      },
+    ],
+    trips: [
+      {
+        id: 'trip-plan',
+        name: 'Rome',
+        label: 'trip:rome',
+        startDate: '2027-02-01',
+        endDate: '2027-02-03',
+        days: 3,
+        nights: 2,
+        travelers: [0, 1],
+        additionalTravelers: 0,
+        completed: false,
+        foodPerPersonMinor: 3000,
+        hotelPerNightMinor: 8000,
+        hotelMode: 'shared',
+        flightPerPersonMinor: 10000,
+        flightMode: 'combined',
+        returnFlightPerPersonMinor: 0,
+        extrasMode: 'fixed',
+        extrasBasisPoints: 0,
+        extrasMinor: 0,
+        otherMinor: 0,
+        otherMode: 'shared',
+        allocatedMinor: 5000,
+        photo: null,
+        archived: false,
+      },
+    ],
+  };
+}

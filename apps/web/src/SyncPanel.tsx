@@ -1,10 +1,14 @@
-import { householdDate, postDueRecurringExpenses } from '@family/domain';
+import {
+  compareFreshStarts,
+  householdDate,
+  postDueRecurringExpenses,
+} from '@family/domain';
 import { confirmAction } from './Confirmation';
 import { ChevronDown } from './ChevronDown';
 import { downloadHouseholdBackup } from './household-backup';
 import { useEffect, useRef, useState } from 'react';
 import { GitHubHousehold, reconcile, sameHousehold } from './household-sync';
-import { readRecord, writeRecord } from './storage';
+import { archiveHousehold, readRecord, writeRecord } from './storage';
 import {
   readGitHubToken,
   saveGitHubToken,
@@ -114,6 +118,14 @@ export function SyncPanel({
         reconcile(local, remote, recover),
         householdDate(),
       );
+      const adoptingFreshStart =
+        compareFreshStarts(local.document, document) === 'behind';
+      if (remote && compareFreshStarts(document, remote.document) === 'ahead')
+        await archiveHousehold(
+          remote.document,
+          document.freshStarts.at(-1)!.id,
+          remote.sha,
+        );
       const upload =
         (local.pending && !remote) ||
         (remote &&
@@ -138,9 +150,11 @@ export function SyncPanel({
         await callbacks.current.onRefresh();
       }
       setStatus(
-        sha
-          ? 'Synced with private GitHub repository.'
-          : 'No saved changes to sync.',
+        adoptingFreshStart
+          ? 'Fresh start received from GitHub. Previous device data is saved under Start fresh → Backups.'
+          : sha
+            ? 'Synced with private GitHub repository.'
+            : 'No saved changes to sync.',
       );
     } catch (error) {
       setStatus((error as Error).message);

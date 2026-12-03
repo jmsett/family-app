@@ -14,6 +14,7 @@ import {
   validateTestDeletions,
 } from './ledger';
 import { validateTrips } from './travel';
+import { validateFreshStarts } from './fresh-start';
 
 export const EXPENSE_CATEGORIES = [
   'Home & bills',
@@ -46,7 +47,8 @@ function amount(value: number) {
 }
 export function initialHousehold(): HouseholdPlan {
   return {
-    schemaVersion: 13,
+    schemaVersion: 14,
+    freshStarts: [],
     recurringPostingStartMonth: null,
     revision: 0,
     memberNames: ['Member A', 'Member B'],
@@ -196,7 +198,7 @@ export function deleteRecurringExpense(
 export function validateHousehold(doc: HouseholdPlan): void {
   if (
     !doc ||
-    doc.schemaVersion !== 13 ||
+    doc.schemaVersion !== 14 ||
     !Number.isSafeInteger(doc.revision) ||
     doc.revision < 0 ||
     (doc.recurringPostingStartMonth !== null &&
@@ -213,6 +215,7 @@ export function validateHousehold(doc: HouseholdPlan): void {
     !Array.isArray(doc.ledger)
   )
     throw new Error('Invalid or unsupported household data.');
+  validateFreshStarts(doc);
   validateDraft({
     month: '2000-01',
     totalMinor: 0,
@@ -640,6 +643,13 @@ export function migrateLegacyDrafts(drafts: BudgetDraft[]): HouseholdPlan {
 }
 export function canonicalHousehold(doc: HouseholdPlan): string {
   return JSON.stringify({
+    freshStarts: doc.freshStarts.map(
+      ({ id, createdAt, recurringFromDate }) => ({
+        id,
+        createdAt,
+        recurringFromDate,
+      }),
+    ),
     recurringPostingStartMonth: doc.recurringPostingStartMonth,
     deletedTestEntryIds: [...doc.deletedTestEntryIds].sort(),
     memberNames: doc.memberNames,
@@ -821,6 +831,8 @@ export function upgradeHousehold(value: unknown): HouseholdPlan {
   if (next.schemaVersion === 11) next = { ...next, schemaVersion: 12 };
   if (next.schemaVersion === 12)
     next = { ...next, schemaVersion: 13, recurringPostingStartMonth: null };
+  if (next.schemaVersion === 13)
+    next = { ...next, schemaVersion: 14, freshStarts: [] };
   validateHousehold(next as unknown as HouseholdPlan);
   return next as unknown as HouseholdPlan;
 }

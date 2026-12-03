@@ -26,7 +26,13 @@ export function postDueRecurringExpenses(
   for (let month = start; month <= today.slice(0, 7);) {
     for (const expense of monthlyPlan(document, month).expenses) {
       const id = `recurring:${month}:${expense.id}`;
-      if (expense.due > today || known.has(id)) continue;
+      if (
+        expense.due > today ||
+        expense.due <
+          (document.freshStarts.at(-1)?.recurringFromDate ?? '2000-01-01') ||
+        known.has(id)
+      )
+        continue;
       if (document.ledger.length + additions.length >= 3000)
         throw new Error(
           'Automatic payments exceed the supported history size. Export your household for review.',

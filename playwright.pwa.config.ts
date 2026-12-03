@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
-  testMatch: 'pwa.spec.ts',
+  testMatch: ['pwa.spec.ts', 'fresh-start.pwa.spec.ts'],
   workers: 1,
   use: {
     baseURL: 'http://localhost:4173/family-app/',

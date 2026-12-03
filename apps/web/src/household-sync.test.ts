@@ -5,11 +5,15 @@ import {
   initialHousehold,
   clearTestActivity,
   postDueRecurringExpenses,
+  startFresh,
 } from '@family/domain';
 import { decodeHousehold, GitHubHousehold, reconcile } from './household-sync';
 import type { HouseholdPlan } from '@family/shared';
 import type { LocalRecord } from './storage';
-import { testActivityFixture } from '../../../packages/domain/src/test-fixtures';
+import {
+  freshStartFixture,
+  testActivityFixture,
+} from '../../../packages/domain/src/test-fixtures';
 const base = {
   ...initialHousehold(),
   savingsTargets: [{ month: '2030-01', amountMinor: 20000 }],
@@ -22,6 +26,80 @@ const local = (extra: Partial<LocalRecord> = {}): LocalRecord => ({
   ...extra,
 });
 describe('household sync with immutable confirmations', () => {
+  it('adopts a fresh start in both sync directions without merging old money or stale plan edits', () => {
+    const original = freshStartFixture();
+    const fresh = startFresh(original, {
+      id: 'reset',
+      createdAt: '2026-11-24T12:00:00Z',
+      recurringFromDate: '2026-11-24',
+    });
+    const stale = {
+      ...original,
+      memberNames: ['Stale', 'Edit'] as [string, string],
+    };
+    expect(
+      reconcile(local({ document: stale, base: original }), {
+        document: fresh,
+        sha: 'new',
+      }),
+    ).toEqual(fresh);
+    expect(
+      reconcile(local({ document: fresh, base: original }), {
+        document: stale,
+        sha: 'old',
+      }),
+    ).toEqual(fresh);
+    expect(decodeHousehold(fresh)).toEqual(fresh);
+    const second = startFresh(fresh, {
+      id: 'second-reset',
+      createdAt: '2026-12-01T12:00:00Z',
+      recurringFromDate: '2026-12-02',
+    });
+    expect(
+      reconcile(local({ document: original, base: original }), {
+        document: second,
+        sha: 'second',
+      }),
+    ).toEqual(second);
+    expect(
+      reconcile(local({ document: fresh, base: original }), {
+        document: second,
+        sha: 'second',
+      }),
+    ).toEqual(second);
+  });
+  it('still merges new financial entries within one fresh start and blocks concurrent resets even during recovery', () => {
+    const original = freshStartFixture();
+    const fresh = startFresh(original, {
+      id: 'reset',
+      createdAt: '2026-11-24T12:00:00Z',
+      recurringFromDate: '2026-11-24',
+    });
+    const a = { ...fresh, ledger: [original.ledger[0]] };
+    const b = {
+      ...fresh,
+      ledger: [original.ledger.find((entry) => entry.kind === 'debt')!],
+    };
+    expect(
+      reconcile(local({ document: a, base: fresh }), {
+        document: b,
+        sha: 'new',
+      }).ledger,
+    ).toHaveLength(2);
+    const other = startFresh(original, {
+      id: 'other',
+      createdAt: '2026-11-24T12:00:00Z',
+      recurringFromDate: '2026-11-24',
+    });
+    for (const recover of [false, true])
+      expect(() =>
+        reconcile(
+          local({ document: fresh, base: original }),
+          { document: other, sha: 'other' },
+          recover,
+        ),
+      ).toThrow('Different fresh starts');
+  });
   it('merges automatic activations and due entries once while retaining their origin', () => {
     const planned = {
       ...initialHousehold(),
