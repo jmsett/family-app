@@ -1,6 +1,219 @@
 import { handleNextDialog } from './helpers';
 import { expect, test } from '@playwright/test';
 import { confirm, navigate, setSavings } from './helpers';
+test('trip costs align, explanations stay in Details, and solo travelers and flight modes persist', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await navigate(page, 'Travel');
+  await page.getByRole('button', { name: 'Add trip', exact: true }).click();
+  const form = page.getByRole('form', { name: 'New trip', exact: true });
+  await form.getByLabel('Trip name', { exact: true }).fill('Solo mountains');
+  await form.getByLabel('Trip departure').fill('2030-02-10');
+  await form.getByLabel('Trip return').fill('2030-02-12');
+  await expect(form.getByText(/Food covers both travel dates/)).toBeHidden();
+  await form.getByText('Details', { exact: true }).click();
+  await expect(form.getByText(/Food covers both travel dates/)).toBeVisible();
+  await form.getByText('Details', { exact: true }).click();
+  const food = form.getByLabel('Daily food per person (€)', { exact: true });
+  const hotel = form.getByLabel('Hotel per person / night (€)', {
+    exact: true,
+  });
+  for (const width of [320, 360, 412, 1280]) {
+    await page.setViewportSize({ width, height: 850 });
+    const foodBounds = (await food.boundingBox())!;
+    const hotelBounds = (await hotel.boundingBox())!;
+    if (Math.abs(foodBounds.x - hotelBounds.x) > 1)
+      expect(Math.abs(foodBounds.y - hotelBounds.y)).toBeLessThan(1);
+    else
+      expect(hotelBounds.y).toBeGreaterThan(foodBounds.y + foodBounds.height);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await food.fill('30');
+  await hotel.fill('40');
+  await form
+    .getByLabel('Other planned expenses per person (€)', { exact: true })
+    .fill('50');
+  await form.getByRole('checkbox', { name: 'Member B is going' }).uncheck();
+  await expect(page.getByTestId('trip-budget-preview')).toHaveText('€475.50');
+  await form
+    .getByRole('button', { name: 'Separate flights', exact: true })
+    .click();
+  await form
+    .getByLabel('Outbound flight per person (€)', { exact: true })
+    .fill('70');
+  await form
+    .getByLabel('Return flight per person (€)', { exact: true })
+    .fill('130');
+  await form
+    .getByRole('button', { name: 'Round-trip price', exact: true })
+    .click();
+  await expect(
+    form.getByLabel('Round-trip flight per person (€)', { exact: true }),
+  ).toHaveValue('200.00');
+  await form
+    .getByRole('button', { name: 'Separate flights', exact: true })
+    .click();
+  await expect(
+    form.getByLabel('Outbound flight per person (€)', { exact: true }),
+  ).toHaveValue('70.00');
+  await expect(
+    form.getByLabel('Return flight per person (€)', { exact: true }),
+  ).toHaveValue('130.00');
+  await form.getByRole('checkbox', { name: 'Member A is going' }).uncheck();
+  await form.getByRole('button', { name: 'Save trip', exact: true }).click();
+  await expect(form.getByRole('alert')).toHaveText(/Choose who is going/);
+  await form.getByRole('checkbox', { name: 'Member A is going' }).check();
+  await form.getByLabel('Additional travelers').fill('1');
+  await expect(page.getByTestId('trip-budget-preview')).toHaveText('€951.00');
+  await form.getByLabel('Additional travelers').fill('0');
+  await form.getByRole('button', { name: 'Save trip', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await page.reload();
+  await navigate(page, 'Travel');
+  const trip = page.getByRole('region', {
+    name: 'Trip: Solo mountains',
+    exact: true,
+  });
+  await expect(trip.locator('.trip-traveler-caption')).toHaveText('Member A');
+  await trip.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(
+    page.getByRole('checkbox', { name: 'Member A is going' }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole('checkbox', { name: 'Member B is going' }),
+  ).not.toBeChecked();
+  await expect(
+    page.getByLabel('Outbound flight per person (€)', { exact: true }),
+  ).toHaveValue('70.00');
+  await expect(
+    page.getByLabel('Return flight per person (€)', { exact: true }),
+  ).toHaveValue('130.00');
+  await expect(page.getByTestId('trip-budget-preview')).toHaveText('€475.50');
+});
+
+test('travel comparison overlays completed trips on all trips and expenses filter by who traveled', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await navigate(page, 'Settings');
+  await page.getByLabel('Your identity').selectOption('1');
+  await navigate(page, 'Travel');
+  for (const [name, completed, solo] of [
+    ['Solo past', true, true],
+    ['Joint planned', false, false],
+  ] as const) {
+    await page.getByRole('button', { name: 'Add trip', exact: true }).click();
+    const form = page.getByRole('form', { name: 'New trip', exact: true });
+    await form.getByLabel('Trip name', { exact: true }).fill(name);
+    if (solo)
+      await form.getByRole('checkbox', { name: 'Member B is going' }).uncheck();
+    await form
+      .getByRole('checkbox', { name: 'Completed trip', exact: true })
+      .setChecked(completed);
+    await form.getByRole('button', { name: 'Save trip', exact: true }).click();
+  }
+  const chart = page.getByRole('region', {
+    name: 'Travel history',
+    exact: true,
+  });
+  for (const [index, completed, all] of [
+    [0, '1', '2'],
+    [1, '1', '2'],
+    [2, '0', '1'],
+  ] as const) {
+    await expect(
+      chart
+        .getByTestId(`travel-summary-${index}`)
+        .getByTestId('travel-completed-value'),
+    ).toHaveText(completed);
+    await expect(
+      chart
+        .getByTestId(`travel-summary-${index}`)
+        .getByTestId('travel-all-value'),
+    ).toHaveText(all);
+  }
+  await expect(chart.locator('.travel-bar-all')).toHaveCount(3);
+  await expect(chart.locator('.travel-bar-completed')).toHaveCount(3);
+  const dashed = Number(
+    await chart.locator('.travel-bar-all').first().getAttribute('height'),
+  );
+  const solid = Number(
+    await chart.locator('.travel-bar-completed').first().getAttribute('height'),
+  );
+  expect(dashed).toBe(solid * 2);
+  for (const [tripName, description, amount] of [
+    ['Solo past', 'Solo hotel', '100'],
+    ['Joint planned', 'Joint booking', '60'],
+  ] as const) {
+    const trip = page.getByRole('region', {
+      name: `Trip: ${tripName}`,
+      exact: true,
+    });
+    await trip.getByRole('button', { name: 'Expenses', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Add expense', exact: true })
+      .click();
+    await page
+      .getByLabel('Expense description', { exact: true })
+      .fill(description);
+    await page.getByLabel('Expense amount', { exact: true }).fill(amount);
+    // Member B pays both purchases, including the trip only Member A took.
+    await page
+      .getByLabel('Add trip label', { exact: true })
+      .selectOption({ label: tripName });
+    await page
+      .getByRole('button', { name: 'Save expense', exact: true })
+      .click();
+    await navigate(page, 'Travel');
+  }
+  await chart.getByLabel('Travel chart measure').selectOption('spentMinor');
+  for (const [index, completed, all] of [
+    [0, '€100.00', '€160.00'],
+    [1, '€100.00', '€130.00'],
+    [2, '€0.00', '€30.00'],
+  ] as const) {
+    await expect(
+      chart
+        .getByTestId(`travel-summary-${index}`)
+        .getByTestId('travel-completed-value'),
+    ).toHaveText(completed);
+    await expect(
+      chart
+        .getByTestId(`travel-summary-${index}`)
+        .getByTestId('travel-all-value'),
+    ).toHaveText(all);
+  }
+  await page.reload();
+  await page.locator('.ledger-history > details > summary').click();
+  await page.locator('.history-filter-options > summary').click();
+  await page.getByLabel('History traveler').selectOption('0');
+  await expect(
+    page.locator('.activity-row').filter({ hasText: 'Solo hotel' }),
+  ).toBeVisible();
+  await expect(
+    page.locator('.activity-row').filter({ hasText: 'Joint booking' }),
+  ).toBeVisible();
+  await page.getByLabel('History traveler').selectOption('1');
+  await expect(
+    page.locator('.activity-row').filter({ hasText: 'Solo hotel' }),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('.activity-row').filter({ hasText: 'Joint booking' }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Reset filters', exact: true })
+    .click();
+  await expect(page.getByLabel('History traveler')).toHaveValue('all');
+  await expect(
+    page.locator('.activity-row').filter({ hasText: 'Solo hotel' }),
+  ).toBeVisible();
+});
+
 test('joint trip goals budget dates, earmark savings once, retain photos and labels, filter expenses and archive', async ({
   page,
 }, testInfo) => {
@@ -17,6 +230,9 @@ test('joint trip goals budget dates, earmark savings once, retain photos and lab
     '5',
   );
   await expect(page.getByTestId('trip-budget-preview')).toHaveText('€1,518.00');
+  const form = page.getByRole('form', { name: 'New trip', exact: true });
+  await form.getByText('Details', { exact: true }).click();
+  await form.getByLabel('Other expenses cover').selectOption('shared');
   await page
     .getByLabel('Other planned expenses · total (€)', { exact: true })
     .fill('250');

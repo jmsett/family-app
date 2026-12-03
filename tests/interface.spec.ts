@@ -8,6 +8,143 @@ const sample = JSON.parse(
 ) as HouseholdPlan;
 import type { HouseholdPlan } from '@family/shared';
 import { navigate } from './helpers';
+import { testActivityFixture } from '../packages/domain/src/test-fixtures';
+
+test.beforeEach(async ({ page }) => {
+  // Keep the sample household and date-sensitive funding assertions stable.
+  await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
+});
+
+test('test-activity cleanup backs up expenses and settlements, keeps budgets and income, and persists deletion', async ({
+  page,
+}) => {
+  const original = testActivityFixture();
+  await page.route('**/cleanup-setup', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html><body>Setup</body></html>',
+    }),
+  );
+  await page.goto('/cleanup-setup');
+  await page.evaluate(async (document) => {
+    localStorage.setItem('family-active-member', '0');
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('family-manager-v1', 2);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore('budgets');
+        request.result.createObjectStore('household');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('household', 'readwrite');
+        tx.objectStore('household').put(
+          { document, base: document, sha: null, pending: false },
+          'current',
+        );
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+    });
+  }, original);
+  await page.goto('/');
+  await navigate(page, 'Settings');
+  await expect(page.getByLabel('First member net monthly income')).toHaveValue(
+    '2400.00',
+  );
+  await expect(page.getByLabel('Second member net monthly income')).toHaveValue(
+    '3000.00',
+  );
+  const cleanup = page.locator('.test-activity-cleanup');
+  await cleanup.locator('summary').click();
+  await expect(cleanup).toContainText('2 expenses · 1 settlement');
+  const remove = cleanup.getByRole('button', {
+    name: 'Delete test expenses and settlements',
+    exact: true,
+  });
+  await remove.click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
+  await expect(cleanup).toContainText('2 expenses · 1 settlement');
+  const downloaded = page.waitForEvent('download');
+  await remove.click();
+  const confirmation = page.getByRole('dialog');
+  await expect(confirmation).toContainText(
+    'Monthly budgets and saved income will be kept',
+  );
+  await confirmation.getByTestId('confirm-action').click();
+  const backup = await downloaded;
+  expect(backup.suggestedFilename()).toMatch(/^family-before-test-cleanup-/);
+  expect(JSON.parse(readFileSync((await backup.path())!, 'utf8'))).toEqual(
+    original,
+  );
+  await expect(cleanup.getByRole('status')).toContainText(
+    'Test expenses and settlements deleted',
+  );
+  await expect(remove).toBeDisabled();
+  const saved = await page.evaluate(async () => {
+    const modulePath = '/src/storage.ts';
+    const storage = await import(modulePath);
+    const current = await storage.readRecord();
+    try {
+      await storage.saveHousehold({
+        ...current.document,
+        deletedTestEntryIds: [],
+      });
+      throw new Error('Unexpectedly restored deletion history');
+    } catch (error) {
+      if (
+        !(error as Error).message.includes(
+          'Deleted test activity cannot be restored',
+        )
+      )
+        throw error;
+    }
+    return (await storage.readRecord()).document as HouseholdPlan;
+  });
+  expect(saved.ledger.map((entry) => entry.id)).toEqual([
+    'movement',
+    'movement-reversal',
+  ]);
+  expect(saved.deletedTestEntryIds).toHaveLength(4);
+  const {
+    ledger: originalLedger,
+    deletedTestEntryIds: originalDeleted,
+    revision: originalRevision,
+    ...originalSettings
+  } = original;
+  const {
+    ledger: savedLedger,
+    deletedTestEntryIds: savedDeleted,
+    revision: savedRevision,
+    ...savedSettings
+  } = saved;
+  expect(originalLedger).toHaveLength(6);
+  expect(originalDeleted).toHaveLength(0);
+  expect(savedLedger).toHaveLength(2);
+  expect(savedDeleted).toHaveLength(4);
+  expect(savedRevision).toBe(originalRevision + 1);
+  expect(savedSettings).toEqual(originalSettings);
+  await page.reload();
+  await navigate(page, 'Settings');
+  await cleanup.locator('summary').click();
+  await expect(remove).toBeDisabled();
+  await expect(page.getByLabel('First member net monthly income')).toHaveValue(
+    '2400.00',
+  );
+  await expect(page.getByLabel('Second member net monthly income')).toHaveValue(
+    '3000.00',
+  );
+  await navigate(page, 'Monthly plan');
+  await expect(
+    page.locator('.expense-row').filter({ hasText: 'Rent' }),
+  ).toBeVisible();
+});
 
 async function touchDrag(
   page: Page,

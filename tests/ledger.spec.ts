@@ -1,6 +1,9 @@
 import { handleNextDialog } from './helpers';
 import { expect, test, type Page } from '@playwright/test';
 import { confirm, navigate } from './helpers';
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
+});
 async function identity(page: Page) {
   await navigate(page, 'Settings');
   await page.getByLabel('Your identity').selectOption('0');

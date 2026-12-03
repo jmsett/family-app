@@ -61,7 +61,7 @@ export interface FundingRetraction {
   retractedAt: string;
 }
 export interface HouseholdPlan {
-  schemaVersion: 9;
+  schemaVersion: 11;
   revision: number;
   memberNames: [string, string];
   expenses: RecurringExpense[];
@@ -74,6 +74,7 @@ export interface HouseholdPlan {
   transferRetractions: FundingRetraction[];
   legacyDrafts: BudgetDraft[];
   ledger: LedgerEvent[];
+  deletedTestEntryIds: string[];
 }
 export interface TripGoal {
   id: string;
@@ -83,13 +84,20 @@ export interface TripGoal {
   endDate: string | null;
   days: number;
   nights: number;
+  travelers: (0 | 1)[];
+  additionalTravelers: number;
+  completed: boolean;
   foodPerPersonMinor: number;
   hotelPerNightMinor: number;
+  hotelMode: 'per-person' | 'shared';
   flightPerPersonMinor: number;
+  flightMode: 'combined' | 'separate';
+  returnFlightPerPersonMinor: number;
   extrasMode: 'percentage' | 'fixed';
   extrasBasisPoints: number;
   extrasMinor: number;
   otherMinor: number;
+  otherMode: 'per-person' | 'shared';
   allocatedMinor: number;
   photo: string | null;
   archived: boolean;

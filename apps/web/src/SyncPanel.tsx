@@ -1,5 +1,6 @@
 import { confirmAction } from './Confirmation';
 import { ChevronDown } from './ChevronDown';
+import { downloadHouseholdBackup } from './household-backup';
 import { useEffect, useRef, useState } from 'react';
 import { GitHubHousehold, reconcile, sameHousehold } from './household-sync';
 import { readRecord, writeRecord } from './storage';
@@ -190,16 +191,7 @@ export function SyncPanel({
   async function exportDraft() {
     try {
       const local = await readRecord();
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(local.document, null, 2)], {
-          type: 'application/json',
-        }),
-      );
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'family-household.json';
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadHouseholdBackup(local.document, 'family-household.json');
     } catch (error) {
       setStatus((error as Error).message);
     }

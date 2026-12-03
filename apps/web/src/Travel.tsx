@@ -1,7 +1,7 @@
 import { confirmAction } from './Confirmation';
 import { Select } from './Select';
 import { useBackLayer } from './navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   allocateTrip,
   parseMoney,
@@ -11,6 +11,8 @@ import {
   tripSavings,
   tripReserved,
   tripSavingsSpent,
+  tripTravelerCount,
+  tripCompleted,
   validateHousehold,
   validDate,
 } from '@family/domain';
@@ -18,6 +20,7 @@ import type { HouseholdPlan, TripGoal } from '@family/shared';
 import { formatMoney as money } from './SignedMoney';
 import { ProgressBar } from './ProgressBar';
 import { prepareTripPhoto } from './trip-photo';
+import { TravelComparison } from './TravelComparison';
 type Commit = (doc: HouseholdPlan) => Promise<boolean>;
 const inputAmount = (n: number) => (n / 100).toFixed(2);
 function TripEditor({
@@ -43,12 +46,57 @@ function TripEditor({
       inputAmount(original?.foodPerPersonMinor ?? 3500),
     ),
     [hotel, setHotel] = useState(
-      inputAmount(original?.hotelPerNightMinor ?? 10000),
+      inputAmount(original?.hotelPerNightMinor ?? 5000),
     ),
     [flight, setFlight] = useState(
       inputAmount(original?.flightPerPersonMinor ?? 20000),
     );
   const [other, setOther] = useState(inputAmount(original?.otherMinor ?? 0));
+  const [travelers, setTravelers] = useState<(0 | 1)[]>(
+    original?.travelers ?? [0, 1],
+  );
+  const [guests, setGuests] = useState(
+    String(original?.additionalTravelers ?? 0),
+  );
+  const [completed, setCompleted] = useState(original?.completed ?? false);
+  const [hotelMode, setHotelMode] = useState<TripGoal['hotelMode']>(
+    original?.hotelMode ?? 'per-person',
+  );
+  const [otherMode, setOtherMode] = useState<TripGoal['otherMode']>(
+    original?.otherMode ?? 'per-person',
+  );
+  const [flightMode, setFlightMode] = useState<TripGoal['flightMode']>(
+    original?.flightMode ?? 'combined',
+  );
+  const [returnFlight, setReturnFlight] = useState(
+    inputAmount(original?.returnFlightPerPersonMinor ?? 0),
+  );
+  const previousFlights = useRef<{
+    outbound: number;
+    returning: number;
+  } | null>(null);
+  function changeFlightMode(mode: TripGoal['flightMode']) {
+    if (mode === flightMode) return;
+    try {
+      const amount = parseMoney(flight);
+      if (mode === 'separate') {
+        const previous = previousFlights.current;
+        const outbound =
+          previous && previous.outbound + previous.returning === amount
+            ? previous.outbound
+            : Math.floor(amount / 2);
+        setFlight(inputAmount(outbound));
+        setReturnFlight(inputAmount(amount - outbound));
+      } else {
+        const returning = parseMoney(returnFlight);
+        previousFlights.current = { outbound: amount, returning };
+        setFlight(inputAmount(amount + returning));
+      }
+    } catch {
+      // Keep an unfinished amount editable; normal form validation explains it.
+    }
+    setFlightMode(mode);
+  }
   const [extrasMode, setExtrasMode] = useState<'percentage' | 'fixed'>(
       original?.extrasMode ?? 'percentage',
     ),
@@ -71,9 +119,15 @@ function TripEditor({
       endDate: end || null,
       days: Number(days),
       nights: Number(nights),
+      travelers,
+      additionalTravelers: Number(guests),
+      completed,
       foodPerPersonMinor: parseMoney(food),
       hotelPerNightMinor: parseMoney(hotel),
+      hotelMode,
       flightPerPersonMinor: parseMoney(flight),
+      flightMode,
+      returnFlightPerPersonMinor: parseMoney(returnFlight),
       extrasMode,
       extrasBasisPoints:
         extrasMode === 'percentage'
@@ -84,6 +138,7 @@ function TripEditor({
           ? parseMoney(extras)
           : (original?.extrasMinor ?? 0),
       otherMinor: parseMoney(other),
+      otherMode,
       allocatedMinor: original?.allocatedMinor ?? 0,
       photo,
       archived: original?.archived ?? false,
@@ -104,6 +159,7 @@ function TripEditor({
     candidate = null;
   }
   const changeDate = (which: 'start' | 'end', value: string) => {
+    setCompleted(false);
     const a = which === 'start' ? value : start,
       b = which === 'end' ? value : end;
     if (which === 'start') setStart(value);
@@ -188,22 +244,24 @@ function TripEditor({
           </label>
         </div>
         <div className="input-row">
-          {!start && !end ? (
-            <label>
-              Estimated travel days
-              <input
-                aria-label="Estimated travel days"
-                inputMode="numeric"
-                value={days}
-                onChange={(e) => setDays(e.target.value)}
-              />
-            </label>
-          ) : (
-            <p className="muted">
-              Food covers both travel dates. Hotel nights start from the date
-              difference; adjust for overnight travel.
-            </p>
-          )}
+          <label>
+            {start || end ? 'Travel days' : 'Estimated travel days'}
+            <input
+              aria-label="Estimated travel days"
+              inputMode="numeric"
+              readOnly={!!start || !!end}
+              value={
+                validDate(start) && validDate(end) && end >= start
+                  ? String(
+                      Math.round(
+                        (Date.parse(end) - Date.parse(start)) / 86400000,
+                      ) + 1,
+                    )
+                  : days
+              }
+              onChange={(e) => setDays(e.target.value)}
+            />
+          </label>
           <label>
             Hotel nights
             <input
@@ -214,16 +272,67 @@ function TripEditor({
             />
           </label>
         </div>
-        <div className="input-row">
-          {amountField('Daily food per person (€)', food, setFood)}
-          {amountField('Hotel per night · 2 people (€)', hotel, setHotel)}
-        </div>
-        {amountField('Return flights per person (€)', flight, setFlight)}
-        {amountField('Other planned expenses · total (€)', other, setOther)}
-        <small>
-          One lump sum for both people: tours, activities or other planned
-          costs.
-        </small>
+        <fieldset className="trip-costs">
+          <legend>
+            {hotelMode === 'shared' || otherMode === 'shared'
+              ? 'Planned costs'
+              : 'Cost for one person'}
+          </legend>
+          <div className="input-row">
+            {amountField('Daily food per person (€)', food, setFood)}
+            {amountField(
+              hotelMode === 'shared'
+                ? 'Shared hotel per night (€)'
+                : 'Hotel per person / night (€)',
+              hotel,
+              setHotel,
+            )}
+          </div>
+          <div
+            className="trip-flight-mode"
+            role="group"
+            aria-label="Flight pricing"
+          >
+            <button
+              type="button"
+              className="secondary"
+              aria-pressed={flightMode === 'combined'}
+              onClick={() => changeFlightMode('combined')}
+            >
+              Round-trip price
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              aria-pressed={flightMode === 'separate'}
+              onClick={() => changeFlightMode('separate')}
+            >
+              Separate flights
+            </button>
+          </div>
+          <div className={flightMode === 'separate' ? 'input-row' : undefined}>
+            {amountField(
+              flightMode === 'combined'
+                ? 'Round-trip flight per person (€)'
+                : 'Outbound flight per person (€)',
+              flight,
+              setFlight,
+            )}
+            {flightMode === 'separate' &&
+              amountField(
+                'Return flight per person (€)',
+                returnFlight,
+                setReturnFlight,
+              )}
+          </div>
+          {amountField(
+            otherMode === 'shared'
+              ? 'Other planned expenses · total (€)'
+              : 'Other planned expenses per person (€)',
+            other,
+            setOther,
+          )}
+        </fieldset>
         <div className="input-row">
           <label>
             Contingency
@@ -242,10 +351,70 @@ function TripEditor({
             ? amountField('Extra allowance (%)', extraPercent, setExtraPercent)
             : amountField('Fixed contingency (€)', extras, setExtras)}
         </div>
-        <small>
-          The contingency is based on food, hotel and flights. Planned other
-          expenses are added separately, without increasing this allowance.
-        </small>
+        <details className="trip-form-details">
+          <summary>Details</summary>
+          <dl>
+            <dt>Travel days &amp; hotel nights</dt>
+            <dd>
+              Food covers both travel dates. Hotel nights start from the date
+              difference; adjust for overnight travel. Without dates, enter
+              estimated days and nights.
+            </dd>
+            <dt>Costs &amp; travelers</dt>
+            <dd>
+              Food is a daily cost for one person. Per-person hotel, flight and
+              other costs are multiplied by the number in Who’s going. Shared
+              prices are added once for the whole trip.
+            </dd>
+            <dt>Flights</dt>
+            <dd>
+              Round-trip price covers outbound and return together for one
+              person. Separate flights lets you enter each direction. Use zero
+              for a direction you do not need. Switching keeps the same combined
+              price.
+            </dd>
+            <dt>Contingency</dt>
+            <dd>
+              The percentage is based on food, hotel and flights. Other planned
+              expenses are added separately. A fixed contingency is one amount
+              for the whole trip.
+            </dd>
+            <dt>Travel history</dt>
+            <dd>
+              A dated trip counts as completed after its return date. For an
+              undated trip, select Completed trip. Archiving releases savings
+              and keeps the trip in history.
+            </dd>
+          </dl>
+          <div className="input-row">
+            <label>
+              Hotel price covers
+              <Select
+                aria-label="Hotel price covers"
+                value={hotelMode}
+                onChange={(e) =>
+                  setHotelMode(e.target.value as TripGoal['hotelMode'])
+                }
+              >
+                <option value="per-person">One person</option>
+                <option value="shared">All travelers</option>
+              </Select>
+            </label>
+            <label>
+              Other expenses cover
+              <Select
+                aria-label="Other expenses cover"
+                value={otherMode}
+                onChange={(e) =>
+                  setOtherMode(e.target.value as TripGoal['otherMode'])
+                }
+              >
+                <option value="per-person">One person</option>
+                <option value="shared">All travelers</option>
+              </Select>
+            </label>
+          </div>
+        </details>
         <details className="calculator-options">
           <summary>Destination picture</summary>
           {photo && (
@@ -287,13 +456,57 @@ function TripEditor({
             </button>
           )}
         </details>
+        <fieldset className="trip-travelers">
+          <legend>Who’s going</legend>
+          <div className="trip-member-options">
+            {document.memberNames.map((member, index) => (
+              <label key={index}>
+                <input
+                  type="checkbox"
+                  aria-label={`${member} is going`}
+                  checked={travelers.includes(index as 0 | 1)}
+                  onChange={(event) =>
+                    setTravelers((current) =>
+                      event.target.checked
+                        ? [...current, index as 0 | 1].sort()
+                        : current.filter((value) => value !== index),
+                    )
+                  }
+                />
+                <span>{member}</span>
+              </label>
+            ))}
+          </div>
+          <label>
+            Additional travelers
+            <input
+              aria-label="Additional travelers"
+              type="number"
+              min="0"
+              max="20"
+              value={guests}
+              onChange={(event) => setGuests(event.target.value)}
+            />
+          </label>
+        </fieldset>
+        {!start && !end && (
+          <label className="trip-completed-option">
+            <input
+              type="checkbox"
+              checked={completed}
+              onChange={(event) => setCompleted(event.target.checked)}
+            />
+            Completed trip
+          </label>
+        )}
         {candidate && (
           <p className="trip-budget-preview">
             Estimated total ·{' '}
             <strong data-testid="trip-budget-preview">
               {money(tripBudget(candidate).totalMinor)}
             </strong>{' '}
-            · 2 people
+            · {tripTravelerCount(candidate)}{' '}
+            {tripTravelerCount(candidate) === 1 ? 'person' : 'people'}
           </p>
         )}
         {validation && touched && (
@@ -461,6 +674,7 @@ export function Travel({
           +
         </button>
       </section>
+      <TravelComparison document={document} today={today} />
       {savings.shortfallMinor > 0 && (
         <p className="message error" role="alert">
           Savings are {money(savings.shortfallMinor)} below the total earmarked
@@ -481,8 +695,8 @@ export function Travel({
       {!active.length && !editor && (
         <section className="panel">
           <p className="muted">
-            Plan a destination, estimate the cost for two, then earmark
-            confirmed savings with +.
+            Plan a destination, choose who’s going, then earmark confirmed
+            savings with +.
           </p>
         </section>
       )}
@@ -517,6 +731,16 @@ export function Travel({
                     ? `${trip.startDate} → ${trip.endDate}`
                     : 'Dates flexible'}{' '}
                   · {budget.days} days / {budget.nights} nights
+                  {' · '}
+                  {tripCompleted(trip, today) ? 'Completed' : 'Planned'}
+                </small>
+                <small className="trip-traveler-caption">
+                  {trip.travelers
+                    .map((member) => document.memberNames[member])
+                    .join(' & ')}
+                  {trip.additionalTravelers > 0
+                    ? `${trip.travelers.length ? ' + ' : ''}${trip.additionalTravelers} additional ${trip.additionalTravelers === 1 ? 'traveler' : 'travelers'}`
+                    : ''}
                 </small>
               </div>
               <strong
@@ -593,7 +817,9 @@ export function Travel({
               <summary>Budget &amp; details</summary>
               <dl className="plan-totals">
                 <div>
-                  <dt>Food · 2 × {budget.days} days</dt>
+                  <dt>
+                    Food · {budget.people} × {budget.days} days
+                  </dt>
                   <dd>{money(budget.foodMinor)}</dd>
                 </div>
                 <div>
@@ -601,7 +827,12 @@ export function Travel({
                   <dd>{money(budget.hotelMinor)}</dd>
                 </div>
                 <div>
-                  <dt>Flights · 2 return fares</dt>
+                  <dt>
+                    Flights · {budget.people}{' '}
+                    {trip.flightMode === 'combined'
+                      ? 'round-trip fares'
+                      : 'outbound + return fares'}
+                  </dt>
                   <dd>{money(budget.flightsMinor)}</dd>
                 </div>
                 <div>

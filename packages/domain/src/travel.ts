@@ -1,8 +1,12 @@
-import type { HouseholdPlan, TripGoal } from '@family/shared';
+import type { HouseholdPlan, PostedExpense, TripGoal } from '@family/shared';
 import { MAX_MINOR } from './index';
 import { validDate } from './planning';
 import { recordedFunds, activeEntries } from './ledger';
 const DAY = 86400000;
+export const tripTravelerCount = (trip: TripGoal) =>
+  trip.travelers.length + trip.additionalTravelers;
+export const tripCompleted = (trip: TripGoal, today: string) =>
+  trip.completed || (!!trip.endDate && trip.endDate < today);
 export function tripLabel(name: string, id: string): string {
   const slug =
     name
@@ -22,9 +26,18 @@ export function tripBudget(trip: TripGoal) {
         ) + 1
       : trip.days;
   const nights = trip.nights;
-  const foodMinor = 2 * days * trip.foodPerPersonMinor;
-  const hotelMinor = nights * trip.hotelPerNightMinor;
-  const flightsMinor = 2 * trip.flightPerPersonMinor;
+  const people = tripTravelerCount(trip);
+  const foodMinor = people * days * trip.foodPerPersonMinor;
+  const hotelMinor =
+    nights *
+    trip.hotelPerNightMinor *
+    (trip.hotelMode === 'shared' ? 1 : people);
+  const flightsMinor =
+    people *
+    (trip.flightPerPersonMinor +
+      (trip.flightMode === 'separate' ? trip.returnFlightPerPersonMinor : 0));
+  const otherMinor =
+    trip.otherMinor * (trip.otherMode === 'shared' ? 1 : people);
   const baseMinor = foodMinor + hotelMinor + flightsMinor;
   const extrasMinor =
     trip.extrasMode === 'percentage'
@@ -33,13 +46,14 @@ export function tripBudget(trip: TripGoal) {
   return {
     days,
     nights,
+    people,
     foodMinor,
     hotelMinor,
     flightsMinor,
     baseMinor,
     extrasMinor,
-    otherMinor: trip.otherMinor,
-    totalMinor: baseMinor + extrasMinor + trip.otherMinor,
+    otherMinor,
+    totalMinor: baseMinor + extrasMinor + otherMinor,
   };
 }
 export function validateTrips(trips: TripGoal[]): void {
@@ -67,6 +81,17 @@ export function validateTrips(trips: TripGoal[]): void {
     ids.add(t.id);
     labels.add(t.label);
     if (
+      !Array.isArray(t.travelers) ||
+      t.travelers.some((member) => member !== 0 && member !== 1) ||
+      new Set(t.travelers).size !== t.travelers.length ||
+      !Number.isInteger(t.additionalTravelers) ||
+      t.additionalTravelers < 0 ||
+      tripTravelerCount(t) < 1 ||
+      tripTravelerCount(t) > 20 ||
+      typeof t.completed !== 'boolean'
+    )
+      throw new Error('Choose who is going: between 1 and 20 travelers.');
+    if (
       (t.startDate === null) !== (t.endDate === null) ||
       (t.startDate !== null &&
         (!validDate(t.startDate) ||
@@ -93,11 +118,15 @@ export function validateTrips(trips: TripGoal[]): void {
         t.foodPerPersonMinor,
         t.hotelPerNightMinor,
         t.flightPerPersonMinor,
+        t.returnFlightPerPersonMinor,
         t.extrasMinor,
         t.otherMinor,
         t.allocatedMinor,
       ].some((n) => !Number.isSafeInteger(n) || n < 0 || n > MAX_MINOR) ||
       !['percentage', 'fixed'].includes(t.extrasMode) ||
+      !['per-person', 'shared'].includes(t.hotelMode) ||
+      !['per-person', 'shared'].includes(t.otherMode) ||
+      !['combined', 'separate'].includes(t.flightMode) ||
       !Number.isInteger(t.extrasBasisPoints) ||
       t.extrasBasisPoints < 0 ||
       t.extrasBasisPoints > 10000 ||
@@ -124,6 +153,63 @@ export function validateTrips(trips: TripGoal[]): void {
     throw new Error(
       'Trip photos exceed the shared limit. Remove an older destination photo first.',
     );
+}
+
+/** Comparison by travelers, independent of who paid or the ledger split. */
+export function travelSummary(
+  doc: HouseholdPlan,
+  today: string,
+  completedOnly = false,
+) {
+  const trips = doc.trips.filter(
+    (trip) => !completedOnly || tripCompleted(trip, today),
+  );
+  const rows = [
+    { label: 'Total', trips: trips.length, spentMinor: 0 },
+    ...doc.memberNames.map((label, index) => ({
+      label,
+      trips: trips.filter((trip) => trip.travelers.includes(index as 0 | 1))
+        .length,
+      spentMinor: 0,
+    })),
+  ];
+  const expenses = activeEntries(doc.ledger, today).filter(
+    (entry): entry is PostedExpense => entry.kind === 'expense',
+  );
+  for (const expense of expenses) {
+    const tagged = trips.filter((trip) => expense.labels.includes(trip.label));
+    if (!tagged.length) continue;
+    rows[0].spentMinor += expense.amountMinor;
+    // Multiple trip labels still represent one expense. Count each named
+    // traveler once and use the largest guest group across the tagged trips.
+    const linked = doc.trips.filter((trip) =>
+      expense.labels.includes(trip.label),
+    );
+    const members = [
+      ...new Set(linked.flatMap((trip) => trip.travelers)),
+    ].sort();
+    const people =
+      members.length +
+      Math.max(...linked.map((trip) => trip.additionalTravelers));
+    const share = Math.floor(expense.amountMinor / people);
+    const remainder = expense.amountMinor % people;
+    members.forEach((member, index) => {
+      if (tagged.some((trip) => trip.travelers.includes(member)))
+        rows[member + 1].spentMinor += share + (index < remainder ? 1 : 0);
+    });
+  }
+  return rows;
+}
+
+export function expenseMatchesTraveler(
+  doc: HouseholdPlan,
+  expense: PostedExpense,
+  member: 0 | 1,
+) {
+  return doc.trips.some(
+    (trip) =>
+      trip.travelers.includes(member) && expense.labels.includes(trip.label),
+  );
 }
 export function tripSavingsSpent(
   doc: HouseholdPlan,

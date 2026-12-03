@@ -10,6 +10,75 @@ import type {
 } from '@family/shared';
 import { MAX_MINOR, validDate, activeTransfers } from './index';
 export const PARTIES: Party[] = ['a', 'b', 'household'];
+export function testActivityCounts(doc: HouseholdPlan) {
+  return {
+    expenses: doc.ledger.filter((entry) => entry.kind === 'expense').length,
+    settlements: doc.ledger.filter((entry) => entry.kind === 'settlement')
+      .length,
+  };
+}
+export function validateTestDeletions(doc: HouseholdPlan) {
+  if (
+    !Array.isArray(doc.deletedTestEntryIds) ||
+    doc.deletedTestEntryIds.length > 20000 ||
+    doc.deletedTestEntryIds.some(
+      (id) => typeof id !== 'string' || !id || id.length > 100,
+    ) ||
+    new Set(doc.deletedTestEntryIds).size !== doc.deletedTestEntryIds.length ||
+    doc.ledger.some((entry) => doc.deletedTestEntryIds.includes(entry.id))
+  )
+    throw new Error('Invalid test-activity deletion history.');
+}
+export function clearTestActivity(doc: HouseholdPlan): HouseholdPlan {
+  const deleted = new Set(doc.deletedTestEntryIds);
+  for (const entry of doc.ledger)
+    if (entry.kind === 'expense' || entry.kind === 'settlement')
+      deleted.add(entry.id);
+  for (const entry of doc.ledger)
+    if (entry.kind === 'reversal' && deleted.has(entry.targetId))
+      deleted.add(entry.id);
+  const next = {
+    ...doc,
+    ledger: doc.ledger.filter((entry) => !deleted.has(entry.id)),
+    deletedTestEntryIds: [...deleted].sort(),
+  };
+  validateLedger(next.ledger);
+  validateTestDeletions(next);
+  return next;
+}
+
+/** A cleanup may only remove expenses, settlements and their reversals. */
+export function applyTestDeletions(
+  ledger: LedgerEvent[],
+  deletedIds: Set<string>,
+): LedgerEvent[] {
+  const entries = new Map(ledger.map((entry) => [entry.id, entry]));
+  for (const entry of ledger) {
+    if (entry.kind === 'fund-movement' && deletedIds.has(entry.id))
+      throw new Error('Test cleanup cannot delete fund movements.');
+    if (
+      entry.kind === 'reversal' &&
+      deletedIds.has(entry.id) &&
+      !deletedIds.has(entry.targetId)
+    )
+      throw new Error('Test cleanup must retain unrelated correction history.');
+    if (entry.kind === 'reversal' && deletedIds.has(entry.targetId)) {
+      if (entries.get(entry.targetId)?.kind === 'fund-movement')
+        throw new Error('Test cleanup cannot delete fund movements.');
+      deletedIds.add(entry.id);
+    }
+    if (
+      entry.kind === 'expense' &&
+      entry.replacesId &&
+      deletedIds.has(entry.replacesId) &&
+      !deletedIds.has(entry.id)
+    )
+      throw new Error(
+        'A correction refers to deleted test data. Export this device copy and review it before syncing.',
+      );
+  }
+  return ledger.filter((entry) => !deletedIds.has(entry.id));
+}
 export function partyName(doc: HouseholdPlan, party: Party): string {
   return party === 'household'
     ? 'Household'

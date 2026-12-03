@@ -4,6 +4,7 @@ import {
   validateHousehold,
   upgradeHousehold,
   canonicalEvent,
+  applyTestDeletions,
 } from '@family/domain';
 import type { BudgetDraft, HouseholdPlan } from '@family/shared';
 
@@ -56,7 +57,7 @@ export async function readRecord(): Promise<LocalRecord> {
             tx.abort();
             return;
           }
-          if (oldVersion !== 9) {
+          if (oldVersion !== record.document.schemaVersion) {
             record.pending = true;
             store.put(record, 'current');
           }
@@ -170,8 +171,34 @@ export async function writeRecord(
           return;
         }
         if (
+          current?.document.deletedTestEntryIds.some(
+            (id) => !next.document.deletedTestEntryIds.includes(id),
+          )
+        ) {
+          failure = 'Deleted test activity cannot be restored by a stale copy.';
+          tx.abort();
+          return;
+        }
+        const deleted = new Set(next.document.deletedTestEntryIds);
+        try {
+          applyTestDeletions(current?.document.ledger ?? [], deleted);
+          if (
+            [...deleted].some(
+              (id) => !next.document.deletedTestEntryIds.includes(id),
+            )
+          )
+            throw new Error(
+              'Remove the associated test correction history too.',
+            );
+        } catch (error) {
+          failure = (error as Error).message;
+          tx.abort();
+          return;
+        }
+        if (
           (current?.document.ledger ?? []).some(
             (recorded) =>
+              !deleted.has(recorded.id) &&
               !next.document.ledger.some(
                 (event) =>
                   event.id === recorded.id &&

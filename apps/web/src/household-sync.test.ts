@@ -3,10 +3,12 @@ import {
   confirmTransfer,
   initialDraft,
   initialHousehold,
+  clearTestActivity,
 } from '@family/domain';
 import { decodeHousehold, GitHubHousehold, reconcile } from './household-sync';
 import type { HouseholdPlan } from '@family/shared';
 import type { LocalRecord } from './storage';
+import { testActivityFixture } from '../../../packages/domain/src/test-fixtures';
 const base = {
   ...initialHousehold(),
   savingsTargets: [{ month: '2030-01', amountMinor: 20000 }],
@@ -19,6 +21,49 @@ const local = (extra: Partial<LocalRecord> = {}): LocalRecord => ({
   ...extra,
 });
 describe('household sync with immutable confirmations', () => {
+  it('keeps test deletions when a stale device or remote copy still has the original entries', () => {
+    const original = testActivityFixture();
+    const cleaned = clearTestActivity(original);
+    for (const [a, b] of [
+      [original, cleaned],
+      [cleaned, original],
+    ]) {
+      const merged = reconcile(local({ document: a, base: original }), {
+        document: b,
+        sha: 'new',
+      });
+      expect(merged.ledger).toEqual(cleaned.ledger);
+      expect(merged.deletedTestEntryIds).toEqual(cleaned.deletedTestEntryIds);
+      expect(merged.incomes).toEqual(original.incomes);
+      expect(merged.expenses).toEqual(original.expenses);
+    }
+    expect(decodeHousehold(cleaned)).toEqual(cleaned);
+  });
+  it('preserves new real activity after cleanup and blocks activity added concurrently on a stale device', () => {
+    const original = testActivityFixture();
+    const cleaned = clearTestActivity(original);
+    const newExpense = { ...original.ledger[0], id: 'real-expense' };
+    const started = { ...cleaned, ledger: [...cleaned.ledger, newExpense] };
+    const merged = reconcile(local({ document: started, base: original }), {
+      document: original,
+      sha: 'old',
+    });
+    expect(merged.ledger.some((entry) => entry.id === newExpense.id)).toBe(
+      true,
+    );
+    expect(merged.ledger.some((entry) => entry.id === 'expense-test')).toBe(
+      false,
+    );
+    expect(() =>
+      reconcile(
+        local({
+          document: { ...original, ledger: [...original.ledger, newExpense] },
+          base: original,
+        }),
+        { document: cleaned, sha: 'new' },
+      ),
+    ).toThrow('added while test data was deleted');
+  });
   it('merges two members’ offline confirmations without a plan conflict', () => {
     const a = confirmTransfer(base, '2030-01', 0, '2030-01-01T12:00:00Z');
     const b = confirmTransfer(base, '2030-01', 1, '2030-01-01T13:00:00Z');
@@ -92,7 +137,7 @@ describe('household GitHub format', () => {
     expect(result?.document.expenses).toEqual([]);
     expect(result?.document.transfers).toEqual([]);
   });
-  it('round trips schema v9, preserves Unicode, uses SHA and excludes secrets', async () => {
+  it('round trips schema v11, preserves Unicode, uses SHA and excludes secrets', async () => {
     let encoded = '';
     const doc = { ...base, memberNames: ['José', '愛'] as [string, string] };
     const fetcher = vi
@@ -349,6 +394,13 @@ it('preserves trip labels and photos, blocks concurrent allocations and retains 
     endDate: null,
     days: 7,
     nights: 6,
+    travelers: [0, 1] as (0 | 1)[],
+    additionalTravelers: 0,
+    completed: false,
+    hotelMode: 'shared' as const,
+    otherMode: 'shared' as const,
+    flightMode: 'combined' as const,
+    returnFlightPerPersonMinor: 0,
     foodPerPersonMinor: 3500,
     hotelPerNightMinor: 10000,
     flightPerPersonMinor: 20000,

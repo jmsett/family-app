@@ -12,8 +12,12 @@ import {
   appendEntries,
   upgradeHousehold,
   recordedFunds,
+  travelSummary,
+  expenseMatchesTraveler,
+  tripCompleted,
+  canonicalHousehold,
 } from './index';
-import type { TripGoal } from '@family/shared';
+import type { PostedExpense, TripGoal } from '@family/shared';
 const trip = (id = 'trip-1'): TripGoal => ({
   id,
   name: 'Rome getaway',
@@ -22,6 +26,13 @@ const trip = (id = 'trip-1'): TripGoal => ({
   endDate: null,
   days: 7,
   nights: 6,
+  travelers: [0, 1],
+  additionalTravelers: 0,
+  completed: false,
+  hotelMode: 'shared',
+  otherMode: 'shared',
+  flightMode: 'combined',
+  returnFlightPerPersonMinor: 0,
   foodPerPersonMinor: 3500,
   hotelPerNightMinor: 10000,
   flightPerPersonMinor: 20000,
@@ -50,6 +61,93 @@ const funded = () => {
   return doc;
 };
 describe('trip budgets and joint savings earmarks', () => {
+  it('scales per-person costs for solo, joint and guest travel and supports separate flights', () => {
+    const solo: TripGoal = {
+      ...trip(),
+      travelers: [0],
+      hotelMode: 'per-person',
+      hotelPerNightMinor: 5000,
+      otherMode: 'per-person',
+      otherMinor: 10000,
+      flightMode: 'separate',
+      flightPerPersonMinor: 12000,
+      returnFlightPerPersonMinor: 8000,
+    };
+    expect(tripBudget(solo)).toMatchObject({
+      people: 1,
+      foodMinor: 24500,
+      hotelMinor: 30000,
+      flightsMinor: 20000,
+      extrasMinor: 11175,
+      otherMinor: 10000,
+      totalMinor: 95675,
+    });
+    expect(tripBudget({ ...solo, travelers: [0, 1] }).totalMinor).toBe(191350);
+    expect(tripBudget({ ...solo, additionalTravelers: 2 }).totalMinor).toBe(
+      287025,
+    );
+    expect(
+      tripBudget({
+        ...solo,
+        travelers: [0, 1],
+        hotelMode: 'shared',
+        otherMode: 'shared',
+      }),
+    ).toMatchObject({ hotelMinor: 30000, otherMinor: 10000 });
+    expect(
+      tripBudget({
+        ...solo,
+        flightMode: 'combined',
+        flightPerPersonMinor: 20000,
+      }).totalMinor,
+    ).toBe(tripBudget(solo).totalMinor);
+    expect(
+      tripBudget({ ...solo, returnFlightPerPersonMinor: 0 }).flightsMinor,
+    ).toBe(12000);
+    for (const bad of [
+      { travelers: [], additionalTravelers: 0 },
+      { travelers: [0, 0] },
+      { travelers: [2] },
+      { additionalTravelers: -1 },
+      { additionalTravelers: 0.5 },
+      { additionalTravelers: 20 },
+      { flightMode: 'return' },
+      { returnFlightPerPersonMinor: -1 },
+      { hotelMode: 'room' },
+    ])
+      expect(() => validateTrips([{ ...solo, ...bad } as TripGoal])).toThrow();
+  });
+  it('upgrades schema9 without changing old budgets, labels, allocations or odd cents', () => {
+    const goal = {
+      ...trip(),
+      hotelPerNightMinor: 10001,
+      otherMinor: 12345,
+      allocatedMinor: 11111,
+    };
+    const oldTrip = { ...goal } as Partial<TripGoal>;
+    for (const field of [
+      'travelers',
+      'additionalTravelers',
+      'completed',
+      'hotelMode',
+      'otherMode',
+      'flightMode',
+      'returnFlightPerPersonMinor',
+    ] as const)
+      delete oldTrip[field];
+    const upgraded = upgradeHousehold({
+      ...initialHousehold(),
+      schemaVersion: 9,
+      trips: [oldTrip],
+    });
+    expect(upgraded.trips[0]).toEqual(goal);
+    expect(tripBudget(upgraded.trips[0])).toEqual(tripBudget(goal));
+    const solo = {
+      ...upgraded,
+      trips: [{ ...goal, travelers: [0] as (0 | 1)[] }],
+    };
+    expect(canonicalHousehold(solo)).not.toBe(canonicalHousehold(upgraded));
+  });
   it('uses food for two travel days, hotel nights and two return flights with an editable contingency', () => {
     expect(tripBudget(trip())).toMatchObject({
       days: 7,
@@ -227,5 +325,102 @@ describe('trip budgets and joint savings earmarks', () => {
     const doc = funded();
     const old = { ...doc, schemaVersion: 6, trips: undefined };
     expect(upgradeHousehold(old)).toEqual({ ...doc, trips: [] });
+  });
+});
+
+describe('travel history by traveler', () => {
+  const expense = (amountMinor: number, labels: string[]): PostedExpense => ({
+    id: crypto.randomUUID(),
+    kind: 'expense',
+    date: '2026-05-01',
+    createdAt: '2026-05-01T12:00:00Z',
+    actor: 'b',
+    description: 'Travel purchase',
+    amountMinor,
+    payer: 'b',
+    source: 'personal',
+    splitMode: 'equal',
+    splitInput: [1, 0, 0],
+    shares: [amountMinor, 0, 0],
+    category: 'Travel',
+    labels,
+  });
+  it('compares all and completed trips using actual spending, includes archives and reverses corrections', () => {
+    const solo: TripGoal = {
+      ...trip('solo'),
+      travelers: [0],
+      startDate: '2026-05-01',
+      endDate: '2026-05-05',
+      archived: true,
+    };
+    const joint = { ...trip('joint'), completed: true };
+    const future: TripGoal = {
+      ...trip('future'),
+      travelers: [1],
+      startDate: '2027-01-01',
+      endDate: '2027-01-03',
+    };
+    const reversed = expense(900, [solo.label]);
+    let doc = { ...initialHousehold(), trips: [solo, joint, future] };
+    doc = appendEntries(doc, [
+      expense(101, [solo.label]),
+      expense(201, [joint.label]),
+      expense(300, [future.label]),
+      reversed,
+      {
+        id: crypto.randomUUID(),
+        kind: 'reversal',
+        targetId: reversed.id,
+        date: reversed.date,
+        createdAt: '2026-05-02T12:00:00Z',
+        actor: 'b',
+        reason: 'Incorrect amount',
+      },
+      { ...expense(1000, [solo.label]), date: '2027-01-01' },
+      expense(100, [solo.label, future.label]),
+    ]);
+    const all = travelSummary(doc, '2026-11-24');
+    expect(all).toEqual([
+      { label: 'Total', trips: 3, spentMinor: 702 },
+      { label: 'Member A', trips: 2, spentMinor: 252 },
+      { label: 'Member B', trips: 2, spentMinor: 450 },
+    ]);
+    const completed = travelSummary(doc, '2026-11-24', true);
+    expect(completed).toEqual([
+      { label: 'Total', trips: 2, spentMinor: 402 },
+      { label: 'Member A', trips: 2, spentMinor: 252 },
+      { label: 'Member B', trips: 1, spentMinor: 100 },
+    ]);
+    completed.forEach((row, index) =>
+      expect(row.spentMinor).toBeLessThanOrEqual(all[index].spentMinor),
+    );
+    expect(expenseMatchesTraveler(doc, expense(500, [solo.label]), 0)).toBe(
+      true,
+    );
+    expect(expenseMatchesTraveler(doc, expense(500, [solo.label]), 1)).toBe(
+      false,
+    );
+    expect(
+      tripCompleted({ ...future, endDate: '2026-11-24' }, '2026-11-24'),
+    ).toBe(false);
+    expect(tripCompleted({ ...trip(), archived: true }, '2026-11-24')).toBe(
+      false,
+    );
+  });
+  it('counts guest-only trips without attributing them to household members', () => {
+    const guestTrip = {
+      ...trip(),
+      travelers: [],
+      additionalTravelers: 2,
+      completed: true,
+    };
+    const doc = appendEntries({ ...initialHousehold(), trips: [guestTrip] }, [
+      expense(101, [guestTrip.label]),
+    ]);
+    expect(travelSummary(doc, '2026-11-24', true)).toEqual([
+      { label: 'Total', trips: 1, spentMinor: 101 },
+      { label: 'Member A', trips: 0, spentMinor: 0 },
+      { label: 'Member B', trips: 0, spentMinor: 0 },
+    ]);
   });
 });

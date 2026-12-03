@@ -42,6 +42,7 @@ const HistoryPanel = lazy(() => import('./HistoryPanel'));
 import { NavIcon } from './NavIcon';
 import { Investments } from './Investments';
 import { Travel } from './Travel';
+import { TestActivityCleanup } from './TestActivityCleanup';
 import { decodeHousehold } from './household-sync';
 const demoMode =
   new URLSearchParams(window.location.search).get('demo') === '1';
@@ -907,6 +908,7 @@ function Settings({
   commit: Commit;
   onDirty: (dirty: boolean) => void;
 }) {
+  const [cleanupBusy, setCleanupBusy] = useState(false);
   const [names, setNames] = useState(document.memberNames);
   useEffect(() => setNames(document.memberNames), [document]);
   const [incomeMonth, setIncomeMonth] = useState(month);
@@ -940,7 +942,7 @@ function Settings({
   const dirty =
     !!validation ||
     canonicalHousehold(candidate) !== canonicalHousehold(document);
-  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => onDirty(dirty || cleanupBusy), [dirty, cleanupBusy, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   return (
     <section className="panel">
@@ -975,7 +977,7 @@ function Settings({
           if (!validation) void commit(candidate);
         }}
       >
-        <fieldset disabled={disabled}>
+        <fieldset disabled={disabled || cleanupBusy}>
           <label>
             Income effective from
             <input
@@ -1051,6 +1053,12 @@ function Settings({
           </button>
         </fieldset>
       </form>
+      <TestActivityCleanup
+        document={document}
+        disabled={disabled || dirty}
+        commit={commit}
+        onBusy={setCleanupBusy}
+      />
       {document.legacyDrafts.length > 0 && (
         <details className="schedule-history">
           <summary>

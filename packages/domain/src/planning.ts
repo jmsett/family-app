@@ -8,7 +8,11 @@ import type {
   TransferConfirmation,
 } from '@family/shared';
 import { MAX_MINOR, validateDraft } from './index';
-import { canonicalEvent, validateLedger } from './ledger';
+import {
+  canonicalEvent,
+  validateLedger,
+  validateTestDeletions,
+} from './ledger';
 import { validateTrips } from './travel';
 
 export const EXPENSE_CATEGORIES = [
@@ -42,7 +46,7 @@ function amount(value: number) {
 }
 export function initialHousehold(): HouseholdPlan {
   return {
-    schemaVersion: 9,
+    schemaVersion: 11,
     revision: 0,
     memberNames: ['Member A', 'Member B'],
     expenses: [],
@@ -51,6 +55,7 @@ export function initialHousehold(): HouseholdPlan {
     incomes: [],
     fundingRules: [],
     trips: [],
+    deletedTestEntryIds: [],
     transfers: [],
     transferRetractions: [],
     legacyDrafts: [],
@@ -190,7 +195,7 @@ export function deleteRecurringExpense(
 export function validateHousehold(doc: HouseholdPlan): void {
   if (
     !doc ||
-    doc.schemaVersion !== 9 ||
+    doc.schemaVersion !== 11 ||
     !Number.isSafeInteger(doc.revision) ||
     doc.revision < 0 ||
     !Array.isArray(doc.expenses) ||
@@ -354,6 +359,7 @@ export function validateHousehold(doc: HouseholdPlan): void {
     }
   for (const draft of doc.legacyDrafts) validateDraft(draft);
   validateLedger(doc.ledger);
+  validateTestDeletions(doc);
   validateTrips(doc.trips);
   for (const entry of doc.ledger) {
     if (
@@ -631,6 +637,7 @@ export function migrateLegacyDrafts(drafts: BudgetDraft[]): HouseholdPlan {
 }
 export function canonicalHousehold(doc: HouseholdPlan): string {
   return JSON.stringify({
+    deletedTestEntryIds: [...doc.deletedTestEntryIds].sort(),
     memberNames: doc.memberNames,
     trips: [...doc.trips]
       .sort((a, b) => a.id.localeCompare(b.id))
@@ -642,13 +649,20 @@ export function canonicalHousehold(doc: HouseholdPlan): string {
         endDate: t.endDate,
         days: t.days,
         nights: t.nights,
+        travelers: [...t.travelers].sort(),
+        additionalTravelers: t.additionalTravelers,
+        completed: t.completed,
         foodPerPersonMinor: t.foodPerPersonMinor,
         hotelPerNightMinor: t.hotelPerNightMinor,
+        hotelMode: t.hotelMode,
         flightPerPersonMinor: t.flightPerPersonMinor,
+        flightMode: t.flightMode,
+        returnFlightPerPersonMinor: t.returnFlightPerPersonMinor,
         extrasMode: t.extrasMode,
         extrasBasisPoints: t.extrasBasisPoints,
         extrasMinor: t.extrasMinor,
         otherMinor: t.otherMinor,
+        otherMode: t.otherMode,
         allocatedMinor: t.allocatedMinor,
         photo: t.photo,
         archived: t.archived,
@@ -781,6 +795,25 @@ export function upgradeHousehold(value: unknown): HouseholdPlan {
   }
   if (next.schemaVersion === 8)
     next = { ...next, schemaVersion: 9, expenseChanges: [] };
+  if (next.schemaVersion === 9) {
+    if (!Array.isArray(next.trips)) throw new Error('Invalid trip data.');
+    next = {
+      ...next,
+      schemaVersion: 10,
+      trips: next.trips.map((trip) => ({
+        ...trip,
+        travelers: [0, 1],
+        additionalTravelers: 0,
+        completed: false,
+        hotelMode: 'shared',
+        otherMode: 'shared',
+        flightMode: 'combined',
+        returnFlightPerPersonMinor: 0,
+      })),
+    };
+  }
+  if (next.schemaVersion === 10)
+    next = { ...next, schemaVersion: 11, deletedTestEntryIds: [] };
   validateHousehold(next as unknown as HouseholdPlan);
   return next as unknown as HouseholdPlan;
 }

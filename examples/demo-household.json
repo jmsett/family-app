@@ -1,6 +1,7 @@
 {
-  "schemaVersion": 9,
+  "schemaVersion": 11,
   "revision": 0,
+  "deletedTestEntryIds": [],
   "memberNames": ["Alex (sample)", "Sam (sample)"],
   "expenses": [
     {
@@ -90,7 +91,14 @@
       "otherMinor": 0,
       "allocatedMinor": 65000,
       "photo": null,
-      "archived": false
+      "archived": false,
+      "travelers": [0, 1],
+      "additionalTravelers": 0,
+      "completed": false,
+      "hotelMode": "shared",
+      "otherMode": "shared",
+      "flightMode": "combined",
+      "returnFlightPerPersonMinor": 0
     },
     {
       "id": "sample-coast",
@@ -109,7 +117,14 @@
       "otherMinor": 0,
       "allocatedMinor": 95000,
       "photo": null,
-      "archived": false
+      "archived": false,
+      "travelers": [0, 1],
+      "additionalTravelers": 0,
+      "completed": false,
+      "hotelMode": "shared",
+      "otherMode": "shared",
+      "flightMode": "combined",
+      "returnFlightPerPersonMinor": 0
     }
   ],
   "transfers": [

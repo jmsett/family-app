@@ -169,7 +169,7 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await page.getByRole('button', { name: 'Add trip', exact: true }).click();
   await page.getByLabel('Trip name', { exact: true }).fill('Offline holiday');
   await page
-    .getByLabel('Other planned expenses · total (€)', { exact: true })
+    .getByLabel('Other planned expenses per person (€)', { exact: true })
     .fill('250');
   await page.getByRole('button', { name: 'Save trip', exact: true }).click();
   const offlineTrip = page.getByRole('region', {
@@ -183,10 +183,10 @@ test('branch-published PWA keeps plans and confirmed funds offline', async ({
   await page
     .getByRole('button', { name: 'Save allocation', exact: true })
     .click();
-  await expect(offlineTrip).toContainText('€50.00 / €1,963.50');
+  await expect(offlineTrip).toContainText('€50.00 / €2,213.50');
   await page.reload();
   await navigate(page, 'Travel');
-  await expect(offlineTrip).toContainText('€50.00 / €1,963.50');
+  await expect(offlineTrip).toContainText('€50.00 / €2,213.50');
   await navigate(page, 'Monthly plan');
   await page.getByLabel('Planning month').fill('2030-01');
   await page
@@ -544,8 +544,19 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   await page.getByRole('button', { name: 'Add trip', exact: true }).click();
   await page.getByLabel('Trip name', { exact: true }).fill('Synced Rome');
   await page
-    .getByLabel('Other planned expenses · total (€)', { exact: true })
+    .getByLabel('Other planned expenses per person (€)', { exact: true })
     .fill('250');
+  await page.getByLabel('Member B is going').uncheck();
+  await page
+    .getByRole('button', { name: 'Separate flights', exact: true })
+    .click();
+  await page
+    .getByLabel('Outbound flight per person (€)', { exact: true })
+    .fill('70');
+  await page
+    .getByLabel('Return flight per person (€)', { exact: true })
+    .fill('130');
+  await page.getByLabel('Completed trip', { exact: true }).check();
   await page.getByRole('button', { name: 'Save trip', exact: true }).click();
   await page
     .getByRole('button', { name: 'Allocate savings', exact: true })
@@ -567,7 +578,10 @@ test('devices synchronize plans, recover conflicts and merge independent offline
     exact: true,
   });
   await expect(syncedTrip.getByRole('progressbar')).toHaveCount(1);
-  await expect(syncedTrip).toContainText('€100.00 / €1,963.50');
+  await expect(syncedTrip).toContainText('€100.00 / €1,106.75');
+  await expect(syncedTrip.locator('.trip-traveler-caption')).toHaveText(
+    'Member A',
+  );
   await context.setOffline(true);
   await navigate(page, 'Monthly plan');
   await page.getByLabel('Planning month').fill('2030-01');
@@ -646,12 +660,81 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   expect(withIncome.trips).toHaveLength(1);
   expect(withIncome.trips[0].allocatedMinor).toBe(10000);
   expect(withIncome.trips[0].otherMinor).toBe(25000);
+  expect(withIncome.trips[0]).toMatchObject({
+    travelers: [0],
+    additionalTravelers: 0,
+    completed: true,
+    flightMode: 'separate',
+    flightPerPersonMinor: 7000,
+    returnFlightPerPersonMinor: 13000,
+    hotelMode: 'per-person',
+    otherMode: 'per-person',
+  });
   expect(withIncome.incomes).toHaveLength(1);
   expect(withIncome.fundingRules).toHaveLength(1);
   expect(uploaded.ledger).toHaveLength(5);
   expect(uploaded.transfers).toHaveLength(3);
   expect(uploaded.transferRetractions).toHaveLength(1);
-  expect(uploaded.schemaVersion).toBe(9);
+  expect(uploaded.schemaVersion).toBe(11);
+  // A second device's old ledger must not restore explicitly deleted test data.
+  await context.setOffline(true);
+  await secondContext.setOffline(true);
+  await navigate(page, 'Settings');
+  await page.locator('.test-activity-cleanup > summary').click();
+  const cleanupDownload = page.waitForEvent('download');
+  await page
+    .getByRole('button', {
+      name: 'Delete test expenses and settlements',
+      exact: true,
+    })
+    .click();
+  await page.getByRole('dialog').getByTestId('confirm-action').click();
+  await cleanupDownload;
+  await expect(
+    page.locator('.test-activity-cleanup').getByRole('status'),
+  ).toContainText('Test expenses and settlements deleted');
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await expect(status(page)).toContainText('Synced with');
+  await secondContext.setOffline(false);
+  await navigate(second, 'Settings');
+  await second.getByRole('button', { name: 'Sync now', exact: true }).click();
+  await expect(status(second)).toContainText('Synced with');
+  const afterCleanup = JSON.parse(
+    Buffer.from(remote!.content, 'base64').toString('utf8'),
+  );
+  expect(afterCleanup.ledger).toHaveLength(1);
+  expect(afterCleanup.ledger[0].kind).toBe('fund-movement');
+  expect(afterCleanup.deletedTestEntryIds).toHaveLength(4);
+  for (const field of [
+    'memberNames',
+    'expenses',
+    'expenseChanges',
+    'savingsTargets',
+    'incomes',
+    'fundingRules',
+    'trips',
+    'transfers',
+    'transferRetractions',
+    'legacyDrafts',
+  ])
+    expect(afterCleanup[field]).toEqual(withIncome[field]);
+  await second.locator('.test-activity-cleanup > summary').click();
+  await expect(
+    second.getByRole('button', {
+      name: 'Delete test expenses and settlements',
+      exact: true,
+    }),
+  ).toBeDisabled();
+  await second.reload();
+  await navigate(second, 'Settings');
+  await second.locator('.test-activity-cleanup > summary').click();
+  await expect(
+    second.getByRole('button', {
+      name: 'Delete test expenses and settlements',
+      exact: true,
+    }),
+  ).toBeDisabled();
   await secondContext.close();
 });
 

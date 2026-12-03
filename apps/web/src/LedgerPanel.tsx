@@ -16,6 +16,7 @@ import {
   splitAmount,
   suggestedPayments,
   validateLedger,
+  expenseMatchesTraveler,
 } from '@family/domain';
 import type {
   DebtSettlement,
@@ -853,12 +854,14 @@ export function LedgerPanel({
   const [filterParty, setFilterParty] = useState('all'),
     [filterCategory, setFilterCategory] = useState('all');
   const [filterLabel, setFilterLabel] = useState(tripFilter?.label ?? 'all');
+  const [filterTraveler, setFilterTraveler] = useState('all');
   const [spendingScope, setSpendingScope] = useState<SpendingScope>('total');
   useEffect(() => {
     setFromDate(`${month}-01`);
     setToDate(`${month}-${new Date(Date.UTC(year, index, 0)).getUTCDate()}`);
   }, [month, year, index]);
   useEffect(() => {
+    setFilterTraveler('all');
     if (tripFilter) {
       setFilterLabel(tripFilter.label);
       setFromDate('2000-01-01');
@@ -911,6 +914,13 @@ export function LedgerPanel({
             : false);
     return (
       (!includeParty || partyMatch) &&
+      (filterTraveler === 'all' ||
+        (original.kind === 'expense' &&
+          expenseMatchesTraveler(
+            document,
+            original,
+            Number(filterTraveler) as 0 | 1,
+          ))) &&
       (filterLabel === 'all' ||
         (original.kind === 'expense' &&
           original.labels.includes(filterLabel))) &&
@@ -1095,6 +1105,7 @@ export function LedgerPanel({
               Filters
               {filterParty !== 'all' ||
               filterCategory !== 'all' ||
+              filterTraveler !== 'all' ||
               filterLabel !== 'all' ||
               fromDate !== `${month}-01` ||
               toDate !==
@@ -1175,10 +1186,27 @@ export function LedgerPanel({
                   ))}
                 </Select>
               </label>
+              <label>
+                Who traveled
+                <Select
+                  aria-label="History traveler"
+                  value={filterTraveler}
+                  onChange={(event) => setFilterTraveler(event.target.value)}
+                >
+                  <option value="all">All travelers</option>
+                  {document.memberNames.map((name, index) => (
+                    <option key={index} value={index}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              </label>
               <p className="muted">
-                Dates, category and labels also filter spending. Person /
-                household filters history involvement only; choose spending
-                responsibility below. Outstanding balances stay unchanged.
+                Dates, category, labels and Who traveled also filter spending.
+                Who traveled uses each trip’s traveler list, independently of
+                the payer. Person / household filters history involvement only;
+                choose spending responsibility below. Outstanding balances stay
+                unchanged.
               </p>
             </div>
             <button
@@ -1191,6 +1219,7 @@ export function LedgerPanel({
                 setFilterParty('all');
                 setFilterCategory('all');
                 setFilterLabel('all');
+                setFilterTraveler('all');
               }}
             >
               Reset filters

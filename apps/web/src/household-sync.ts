@@ -5,6 +5,7 @@ import {
   upgradeHousehold,
   mergeLedger,
   canonicalEvent,
+  applyTestDeletions,
 } from '@family/domain';
 import type { HouseholdPlan } from '@family/shared';
 import type { LocalRecord } from './storage';
@@ -22,6 +23,7 @@ const config = (doc: HouseholdPlan) =>
     transfers: [],
     transferRetractions: [],
     ledger: [],
+    deletedTestEntryIds: [],
   });
 export function reconcile(
   local: LocalRecord,
@@ -65,6 +67,31 @@ export function reconcile(
     if (!existing || entry.retractedAt < existing.retractedAt)
       retractions.set(entry.id, entry);
   }
+  const deleted = new Set([
+    ...local.document.deletedTestEntryIds,
+    ...remote.document.deletedTestEntryIds,
+  ]);
+  const localLedger = applyTestDeletions(local.document.ledger, deleted);
+  const remoteLedger = applyTestDeletions(remote.document.ledger, deleted);
+  for (const [source, other] of [
+    [local.document, remote.document],
+    [remote.document, local.document],
+  ]) {
+    if (
+      other.deletedTestEntryIds.some(
+        (id) => !source.deletedTestEntryIds.includes(id),
+      ) &&
+      source.ledger.some(
+        (entry) =>
+          (entry.kind === 'expense' || entry.kind === 'settlement') &&
+          !deleted.has(entry.id) &&
+          !other.ledger.some((candidate) => candidate.id === entry.id),
+      )
+    )
+      throw new SyncConflict(
+        'This device has activity added while test data was deleted elsewhere. Export this device copy and review it before syncing; nothing was overwritten.',
+      );
+  }
   result = {
     ...result,
     trips: [
@@ -74,7 +101,8 @@ export function reconcile(
         .map((t) => ({ ...t, archived: true, allocatedMinor: 0 })),
     ],
     transfers: [...transfers.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    ledger: mergeLedger(local.document.ledger, remote.document.ledger),
+    ledger: mergeLedger(localLedger, remoteLedger),
+    deletedTestEntryIds: [...deleted].sort(),
     transferRetractions: [...retractions.values()].sort((a, b) =>
       a.id.localeCompare(b.id),
     ),
@@ -93,7 +121,8 @@ export { same as sameHousehold };
 export function decodeHousehold(value: unknown): HouseholdPlan {
   const doc = upgradeHousehold(value);
   return {
-    schemaVersion: 9,
+    schemaVersion: 11,
+    deletedTestEntryIds: [...doc.deletedTestEntryIds],
     revision: doc.revision,
     trips: doc.trips.map((t) => ({
       id: t.id,
@@ -103,13 +132,20 @@ export function decodeHousehold(value: unknown): HouseholdPlan {
       endDate: t.endDate,
       days: t.days,
       nights: t.nights,
+      travelers: [...t.travelers],
+      additionalTravelers: t.additionalTravelers,
+      completed: t.completed,
       foodPerPersonMinor: t.foodPerPersonMinor,
       hotelPerNightMinor: t.hotelPerNightMinor,
+      hotelMode: t.hotelMode,
       flightPerPersonMinor: t.flightPerPersonMinor,
+      flightMode: t.flightMode,
+      returnFlightPerPersonMinor: t.returnFlightPerPersonMinor,
       extrasMode: t.extrasMode,
       extrasBasisPoints: t.extrasBasisPoints,
       extrasMinor: t.extrasMinor,
       otherMinor: t.otherMinor,
+      otherMode: t.otherMode,
       allocatedMinor: t.allocatedMinor,
       photo: t.photo,
       archived: t.archived,
