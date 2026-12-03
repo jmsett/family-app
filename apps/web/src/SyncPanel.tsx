@@ -1,3 +1,4 @@
+import { householdDate, postDueRecurringExpenses } from '@family/domain';
 import { confirmAction } from './Confirmation';
 import { ChevronDown } from './ChevronDown';
 import { downloadHouseholdBackup } from './household-backup';
@@ -109,7 +110,10 @@ export function SyncPanel({
       await api.verifyPrivate();
       const local = await readRecord();
       const remote = await api.readHousehold();
-      const document = reconcile(local, remote, recover);
+      const document = postDueRecurringExpenses(
+        reconcile(local, remote, recover),
+        householdDate(),
+      );
       const upload =
         (local.pending && !remote) ||
         (remote &&

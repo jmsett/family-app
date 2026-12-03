@@ -400,7 +400,7 @@ test('schema2 upgrades preserve recorded funds, member identity and recurring pl
   await page.goto('/');
   await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-11');
-  await expect(page.getByTestId('operating-funds')).toHaveText('€500.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€500.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€100.00');
   await expect(page.getByTestId('balance-a')).toHaveText('€0.00');
   await navigate(page, 'Settings');
@@ -416,7 +416,7 @@ test('schema2 upgrades preserve recorded funds, member identity and recurring pl
   await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-11');
   await expect(page.getByTestId('balance-b')).toHaveText('+€10.00');
-  await expect(page.getByTestId('operating-funds')).toHaveText('€500.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€500.00');
 });
 
 test('quick setups record the other payer with compact personal history and hidden advanced controls', async ({
@@ -520,7 +520,7 @@ test('funds confirm independently, zero shares need no transfer, and savings mov
     .getByRole('button', { name: 'Confirm my operating transfer', exact: true })
     .click();
   await handledDialog3;
-  await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€50.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€0.00');
   await expect(
     page.getByRole('button', {
@@ -548,7 +548,7 @@ test('funds confirm independently, zero shares need no transfer, and savings mov
     .getByRole('button', { name: 'Record movement', exact: true })
     .click();
   await handledDialog5;
-  await expect(page.getByTestId('operating-funds')).toHaveText('€70.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€30.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€80.00');
   await page
     .getByRole('button', { name: 'Move or withdraw funds', exact: true })
@@ -576,11 +576,11 @@ test('funds confirm independently, zero shares need no transfer, and savings mov
   await expect(page.getByTestId('savings-funds')).toHaveText('€65.00');
   await openHomeHistory(page, 'spending');
   await openHomeHistory(page, 'spending');
-  await expect(page.getByTestId('actual-spending-total')).toHaveText('€10.00');
+  await expect(page.getByTestId('actual-spending-total')).toHaveText('€110.00');
   await page.reload();
   await closeHomeHistory(page);
   await page.getByLabel('Planning month').fill('2026-11');
-  await expect(page.getByTestId('operating-funds')).toHaveText('€70.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€30.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€65.00');
   await page.screenshot({
     path: `test-results/${testInfo.project.name}-compact-overview.png`,
@@ -620,7 +620,7 @@ test('confirmed funding toggles back to pending, preserves the other fund and ca
   await page.getByLabel('Monthly savings', { exact: true }).fill('200');
   await page.getByRole('button', { name: 'Save monthly plan' }).click();
   await confirm(page, '0');
-  await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€50.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€100.00');
   const retract = page.getByRole('button', {
     name: 'Retract my operating confirmation',
@@ -631,14 +631,14 @@ test('confirmed funding toggles back to pending, preserves the other fund and ca
   const handledDialog7 = handleNextDialog(page, (d) => d.dismiss());
   await retract.click();
   await handledDialog7;
-  await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€50.00');
   const handledDialog8 = handleNextDialog(page, (d) => {
     expect(d.message()).toContain('Retract €50.00 operating confirmation');
     void d.accept();
   });
   await retract.click();
   await handledDialog8;
-  await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€100.00');
   await expect(page.getByTestId('savings-funds')).toHaveText('€100.00');
   await expect(
     page.getByRole('button', {
@@ -654,17 +654,17 @@ test('confirmed funding toggles back to pending, preserves the other fund and ca
   await navigate(page, 'Charts');
   await page.getByLabel('Chart series').selectOption('operating');
   await expect(page.getByTestId('chart-funded')).toHaveText('€0.00');
-  await expect(page.getByTestId('chart-value')).toHaveText('€0.00');
+  await expect(page.getByTestId('chart-value')).toHaveText('-€100.00');
   await expect(page.getByTestId('chart-target')).toHaveText('€100.00');
   await page.reload();
-  await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€100.00');
   const handledDialog9 = handleNextDialog(page, (d) => d.accept());
   await closeHomeHistory(page);
   await page
     .getByRole('button', { name: 'Confirm my operating transfer', exact: true })
     .click();
   await handledDialog9;
-  await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€50.00');
   await openHomeHistory(page, 'funds');
   await expect(page.locator('.retracted-contribution')).toHaveCount(1);
   const handledDialog10 = handleNextDialog(page, (d) => d.accept());
@@ -677,7 +677,7 @@ test('confirmed funding toggles back to pending, preserves the other fund and ca
     .click();
   await handledDialog10;
   await expect(page.getByTestId('savings-funds')).toHaveText('€0.00');
-  await expect(page.getByTestId('operating-funds')).toHaveText('€50.00');
+  await expect(page.getByTestId('operating-funds')).toHaveText('-€50.00');
   await navigate(page, 'Settings');
   await page.getByLabel('Your identity').selectOption('1');
   await navigate(page, 'Overview');

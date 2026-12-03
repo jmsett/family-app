@@ -1,10 +1,12 @@
 import { ActionMenu } from './ActionMenu';
 import { confirmAction, ConfirmationHost } from './Confirmation';
 import { Select } from './Select';
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   canonicalHousehold,
+  householdDate,
+  postDueRecurringExpenses,
   confirmFundTransfer,
   retractFundTransfer,
   fundingStatus,
@@ -54,12 +56,6 @@ const money = (value: number) =>
     value / 100,
   );
 const amountInput = (value: number) => (value / 100).toFixed(2);
-const today = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Europe/Busingen',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-}).format(new Date());
 const monthName = (month: string) =>
   new Intl.DateTimeFormat('en-GB', {
     month: 'long',
@@ -305,6 +301,17 @@ function MonthlyPlan({
             <h2>Recurring expenses</h2>
             <span className="subtle-label">Monthly payments</span>
           </div>
+          <details className="advanced-options">
+            <summary>Automatic payment details</summary>
+            <p className="muted">
+              Due payments are added automatically as household expenses from
+              operating funds, with their category and labels. Missed due dates
+              are caught up when you open the app.
+              {document.recurringPostingStartMonth &&
+                ` Automatic entries start in ${monthName(document.recurringPostingStartMonth)}.`}{' '}
+              Correct or reverse a recorded payment in Home history.
+            </p>
+          </details>
           {plan.expenses.length ? (
             <div className="expense-list">
               {plan.expenses.map((e) => expenseRow(e, e.due))}
@@ -681,6 +688,7 @@ function MonthlyPlan({
 }
 
 function Overview({
+  today,
   expenseTrip,
   document,
   month,
@@ -691,6 +699,7 @@ function Overview({
   member,
   onDirty,
 }: {
+  today: string;
   expenseTrip: {
     label: string;
     start: string | null;
@@ -1108,7 +1117,9 @@ function App() {
       /* In-memory identity still works. */
     }
   }
+  const [today, setToday] = useState(householdDate);
   const [document, setDocument] = useState<HouseholdPlan | null>(null);
+  const saving = useRef(false);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [busy, setBusy] = useState(true),
     [syncBusy, setSyncBusy] = useState(false),
@@ -1139,8 +1150,13 @@ function App() {
           }))
         : readRecord()
     )
-      .then((record) => {
-        if (!cancelled) setDocument(record.document);
+      .then(async (record) => {
+        if (cancelled) return;
+        const due = demoMode
+          ? record.document
+          : postDueRecurringExpenses(record.document, householdDate());
+        const saved = due === record.document ? due : await saveHousehold(due);
+        if (!cancelled) setDocument(saved);
       })
       .catch((error) => {
         if (!cancelled) setError(error.message);
@@ -1160,11 +1176,13 @@ function App() {
     return () => window.removeEventListener('beforeunload', protect);
   }, [dirty]);
   async function commit(next: HouseholdPlan): Promise<boolean> {
-    if (busy || syncBusy) return false;
+    if (busy || syncBusy || saving.current) return false;
+    saving.current = true;
     setBusy(true);
     setError('');
     setNotice('');
     try {
+      next = demoMode ? next : postDueRecurringExpenses(next, householdDate());
       validateHousehold(next);
       setDocument(
         demoMode
@@ -1183,9 +1201,39 @@ function App() {
       setError((error as Error).message);
       return false;
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
+  const processRecurring = useRef(() => {});
+  processRecurring.current = () => {
+    const date = householdDate();
+    setToday(date);
+    if (demoMode || !document || busy || syncBusy || dirty || saving.current)
+      return;
+    try {
+      const due = postDueRecurringExpenses(document, date);
+      if (due !== document) void commit(due);
+    } catch (error) {
+      setError((error as Error).message);
+    }
+  };
+  useEffect(() => {
+    const process = () => {
+      if (!window.document.hidden) processRecurring.current();
+    };
+    const timer = window.setInterval(process, 60000);
+    window.addEventListener('focus', process);
+    window.document.addEventListener('visibilitychange', process);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', process);
+      window.document.removeEventListener('visibilitychange', process);
+    };
+  }, []);
+  useEffect(() => {
+    processRecurring.current();
+  }, [dirty, busy, syncBusy]);
   async function changeView(next: AppView, trip: Screen['trip'] = null) {
     if (await navigate(next, trip)) {
       setDirty(false);
@@ -1388,6 +1436,7 @@ function App() {
                 <Overview
                   key={month}
                   document={document}
+                  today={today}
                   month={month}
                   disabled={busy || syncBusy}
                   commit={commit}

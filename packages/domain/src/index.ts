@@ -90,3 +90,5 @@ export * from './history';
 export * from './investments';
 
 export * from './travel';
+
+export * from './recurring';

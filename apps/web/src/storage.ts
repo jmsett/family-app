@@ -130,6 +130,16 @@ export async function writeRecord(
           }
         }
         if (
+          current?.document.recurringPostingStartMonth &&
+          (!next.document.recurringPostingStartMonth ||
+            next.document.recurringPostingStartMonth >
+              current.document.recurringPostingStartMonth)
+        ) {
+          failure = 'The automatic expense start month must be retained.';
+          tx.abort();
+          return;
+        }
+        if (
           current?.document.trips.some(
             (t) =>
               !next.document.trips.some(

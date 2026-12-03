@@ -1,3 +1,4 @@
+import { postDueRecurringExpenses } from '@family/domain';
 import { openHomeHistory, addEntry, navigate } from './helpers';
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -101,7 +102,10 @@ test('Home history is icon-only, protects fund drafts, and closes correctly with
 test('test-activity cleanup backs up expenses and settlements, keeps budgets and income, and persists deletion', async ({
   page,
 }) => {
-  const original = testActivityFixture();
+  const original = postDueRecurringExpenses(
+    testActivityFixture(),
+    '2026-11-24',
+  );
   await page.route('**/cleanup-setup', (route) =>
     route.fulfill({
       contentType: 'text/html',
@@ -143,7 +147,7 @@ test('test-activity cleanup backs up expenses and settlements, keeps budgets and
   );
   const cleanup = page.locator('.test-activity-cleanup');
   await cleanup.locator('summary').click();
-  await expect(cleanup).toContainText('2 expenses · 1 settlement');
+  await expect(cleanup).toContainText('3 expenses · 1 settlement');
   const remove = cleanup.getByRole('button', {
     name: 'Delete test expenses and settlements',
     exact: true,
@@ -153,7 +157,7 @@ test('test-activity cleanup backs up expenses and settlements, keeps budgets and
     .getByRole('dialog')
     .getByRole('button', { name: 'Cancel', exact: true })
     .click();
-  await expect(cleanup).toContainText('2 expenses · 1 settlement');
+  await expect(cleanup).toContainText('3 expenses · 1 settlement');
   const downloaded = page.waitForEvent('download');
   await remove.click();
   const confirmation = page.getByRole('dialog');
@@ -194,7 +198,7 @@ test('test-activity cleanup backs up expenses and settlements, keeps budgets and
     'movement',
     'movement-reversal',
   ]);
-  expect(saved.deletedTestEntryIds).toHaveLength(4);
+  expect(saved.deletedTestEntryIds).toHaveLength(5);
   const {
     ledger: originalLedger,
     deletedTestEntryIds: originalDeleted,
@@ -207,10 +211,10 @@ test('test-activity cleanup backs up expenses and settlements, keeps budgets and
     revision: savedRevision,
     ...savedSettings
   } = saved;
-  expect(originalLedger).toHaveLength(6);
+  expect(originalLedger).toHaveLength(7);
   expect(originalDeleted).toHaveLength(0);
   expect(savedLedger).toHaveLength(2);
-  expect(savedDeleted).toHaveLength(4);
+  expect(savedDeleted).toHaveLength(5);
   expect(savedRevision).toBe(originalRevision + 1);
   expect(savedSettings).toEqual(originalSettings);
   await page.reload();

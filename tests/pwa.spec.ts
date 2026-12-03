@@ -12,6 +12,57 @@ import {
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+test('scheduled household payments catch up offline and stay deduplicated across reloads', async ({
+  page,
+  context,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'));
+  await page.goto('./');
+  await navigate(page, 'Monthly plan');
+  await page
+    .getByRole('button', { name: 'Add recurring expense', exact: true })
+    .click();
+  await page
+    .getByLabel('Expense name', { exact: true })
+    .fill('Offline scheduled bill');
+  await page.getByLabel('Monthly amount', { exact: true }).fill('30');
+  await page.getByLabel('First due date', { exact: true }).fill('2026-12-05');
+  await page.getByLabel('Labels', { exact: true }).fill('monthly');
+  await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Save monthly plan', exact: true })
+    .click();
+  await expect(page.locator('.message.success')).toBeVisible();
+  await navigate(page, 'Overview');
+  await confirm(page, '0');
+  await confirm(page, '1');
+  await expect(page.getByTestId('operating-funds')).toHaveText('€30.00');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise<void>((resolve) =>
+        navigator.serviceWorker.addEventListener(
+          'controllerchange',
+          () => resolve(),
+          { once: true },
+        ),
+      );
+  });
+  await context.setOffline(true);
+  await page.clock.setFixedTime(new Date('2026-12-05T12:00:00Z'));
+  await page.reload();
+  await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
+  await openHomeHistory(page, 'entries');
+  await expect(page.locator('.activity-row')).toHaveCount(1);
+  await expect(page.locator('.activity-row')).toContainText(
+    'Offline scheduled bill',
+  );
+  await page.reload();
+  await expect(page.getByTestId('operating-funds')).toHaveText('€0.00');
+  await openHomeHistory(page, 'entries');
+  await expect(page.locator('.activity-row')).toHaveCount(1);
+});
+
 test('branch-published PWA keeps plans and confirmed funds offline', async ({
   page,
   context,
@@ -697,7 +748,7 @@ test('devices synchronize plans, recover conflicts and merge independent offline
   expect(uploaded.ledger).toHaveLength(5);
   expect(uploaded.transfers).toHaveLength(3);
   expect(uploaded.transferRetractions).toHaveLength(1);
-  expect(uploaded.schemaVersion).toBe(12);
+  expect(uploaded.schemaVersion).toBe(13);
   // A second device's old ledger must not restore explicitly deleted test data.
   await context.setOffline(true);
   await secondContext.setOffline(true);

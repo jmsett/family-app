@@ -61,7 +61,8 @@ export interface FundingRetraction {
   retractedAt: string;
 }
 export interface HouseholdPlan {
-  schemaVersion: 12;
+  schemaVersion: 13;
+  recurringPostingStartMonth: string | null;
   revision: number;
   memberNames: [string, string];
   expenses: RecurringExpense[];
@@ -119,9 +120,11 @@ interface LedgerBase {
   createdAt: string;
   actor: 'a' | 'b';
 }
-export interface PostedExpense extends LedgerBase {
+export interface PostedExpense extends Omit<LedgerBase, 'actor'> {
+  actor: 'a' | 'b' | 'automatic';
   kind: 'expense';
   replacesId?: string;
+  recurring?: { expenseId: string; month: string };
   description: string;
   amountMinor: number;
   payer: Party;

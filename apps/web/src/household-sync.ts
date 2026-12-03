@@ -20,6 +20,7 @@ const same = (a: HouseholdPlan, b: HouseholdPlan) =>
 const config = (doc: HouseholdPlan) =>
   canonicalHousehold({
     ...doc,
+    recurringPostingStartMonth: null,
     transfers: [],
     transferRetractions: [],
     ledger: [],
@@ -96,6 +97,13 @@ export function reconcile(
   }
   result = {
     ...result,
+    recurringPostingStartMonth:
+      [
+        local.document.recurringPostingStartMonth,
+        remote.document.recurringPostingStartMonth,
+      ]
+        .filter((month): month is string => month !== null)
+        .sort()[0] ?? null,
     trips: [
       ...result.trips,
       ...local.document.trips
@@ -123,7 +131,8 @@ export { same as sameHousehold };
 export function decodeHousehold(value: unknown): HouseholdPlan {
   const doc = upgradeHousehold(value);
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
+    recurringPostingStartMonth: doc.recurringPostingStartMonth,
     deletedTestEntryIds: [...doc.deletedTestEntryIds],
     revision: doc.revision,
     trips: doc.trips.map((t) => ({

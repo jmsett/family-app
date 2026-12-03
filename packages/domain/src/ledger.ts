@@ -23,7 +23,7 @@ export function validateTestDeletions(doc: HouseholdPlan) {
     !Array.isArray(doc.deletedTestEntryIds) ||
     doc.deletedTestEntryIds.length > 20000 ||
     doc.deletedTestEntryIds.some(
-      (id) => typeof id !== 'string' || !id || id.length > 100,
+      (id) => typeof id !== 'string' || !id || id.length > 128,
     ) ||
     new Set(doc.deletedTestEntryIds).size !== doc.deletedTestEntryIds.length ||
     doc.ledger.some((entry) => doc.deletedTestEntryIds.includes(entry.id))
@@ -151,6 +151,14 @@ export function canonicalEvent(event: LedgerEvent): string {
     return JSON.stringify({
       ...base,
       ...(event.replacesId ? { replacesId: event.replacesId } : {}),
+      ...(event.recurring
+        ? {
+            recurring: {
+              expenseId: event.recurring.expenseId,
+              month: event.recurring.month,
+            },
+          }
+        : {}),
       description: event.description,
       amountMinor: event.amountMinor,
       payer: event.payer,
@@ -204,16 +212,42 @@ export function validateLedger(events: LedgerEvent[]): void {
       !event ||
       typeof event.id !== 'string' ||
       !event.id ||
-      event.id.length > 100 ||
+      event.id.length > 128 ||
       entries.has(event.id) ||
       !validDate(event.date) ||
-      !['a', 'b'].includes(event.actor) ||
+      (!['a', 'b'].includes(event.actor) &&
+        !(
+          event.kind === 'expense' &&
+          event.actor === 'automatic' &&
+          event.recurring
+        )) ||
       typeof event.createdAt !== 'string' ||
       !Number.isFinite(Date.parse(event.createdAt))
     )
       throw new Error('Invalid or duplicate financial entry.');
     entries.set(event.id, event);
     if (event.kind === 'expense') {
+      if (event.recurring !== undefined) {
+        const occurrence = event.recurring;
+        if (
+          !occurrence ||
+          typeof occurrence.expenseId !== 'string' ||
+          !occurrence.expenseId ||
+          occurrence.expenseId.length > 100 ||
+          occurrence.month !== event.date.slice(0, 7) ||
+          event.id !==
+            `recurring:${occurrence.month}:${occurrence.expenseId}` ||
+          event.actor !== 'automatic' ||
+          event.payer !== 'household' ||
+          event.source !== 'household' ||
+          event.fund !== 'operating' ||
+          event.splitMode !== 'amount' ||
+          event.shares?.[0] !== 0 ||
+          event.shares?.[1] !== 0 ||
+          event.shares?.[2] !== event.amountMinor
+        )
+          throw new Error('Invalid automatic recurring expense.');
+      }
       if (
         (event.replacesId !== undefined &&
           (typeof event.replacesId !== 'string' ||

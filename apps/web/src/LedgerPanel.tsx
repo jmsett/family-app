@@ -1368,8 +1368,14 @@ export function LedgerPanel({
                               {reversed.has(event.id) ? ' · Reversed' : ''}
                             </p>
                             <p>
-                              Recorded by {partyName(document, event.actor)} ·{' '}
-                              {new Date(event.createdAt).toLocaleString()}
+                              {event.actor === 'automatic' ? (
+                                'Added automatically from recurring plan'
+                              ) : (
+                                <>
+                                  Recorded by {partyName(document, event.actor)}{' '}
+                                  · {new Date(event.createdAt).toLocaleString()}
+                                </>
+                              )}
                             </p>
                             {event.kind === 'expense' && (
                               <>

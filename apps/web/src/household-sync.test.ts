@@ -4,6 +4,7 @@ import {
   initialDraft,
   initialHousehold,
   clearTestActivity,
+  postDueRecurringExpenses,
 } from '@family/domain';
 import { decodeHousehold, GitHubHousehold, reconcile } from './household-sync';
 import type { HouseholdPlan } from '@family/shared';
@@ -21,6 +22,47 @@ const local = (extra: Partial<LocalRecord> = {}): LocalRecord => ({
   ...extra,
 });
 describe('household sync with immutable confirmations', () => {
+  it('merges automatic activations and due entries once while retaining their origin', () => {
+    const planned = {
+      ...initialHousehold(),
+      expenses: [
+        {
+          id: 'bill',
+          name: 'Bill',
+          amountMinor: 10000,
+          firstDueDate: '2026-11-01',
+          endDate: null,
+          archivedFromMonth: null,
+          category: 'Home & bills',
+          labels: ['monthly'],
+        },
+      ],
+    };
+    const a = postDueRecurringExpenses(planned, '2026-11-01');
+    const b = postDueRecurringExpenses(planned, '2026-11-02');
+    const merged = reconcile(local({ document: a, base: planned }), {
+      document: b,
+      sha: 'new',
+    });
+    expect(merged.ledger).toHaveLength(1);
+    expect(decodeHousehold(merged)).toEqual(merged);
+    const later = postDueRecurringExpenses(planned, '2026-12-01');
+    const caughtUp = postDueRecurringExpenses(
+      reconcile(local({ document: a, base: planned }), {
+        document: later,
+        sha: 'new',
+      }),
+      '2026-12-01',
+    );
+    expect(caughtUp.recurringPostingStartMonth).toBe('2026-11');
+    expect(caughtUp.ledger).toHaveLength(2);
+    const notActivated = reconcile(local({ document: a, base: planned }), {
+      document: planned,
+      sha: 'old',
+    });
+    expect(notActivated.recurringPostingStartMonth).toBe('2026-11');
+    expect(notActivated.ledger).toHaveLength(1);
+  });
   it('preserves standalone debts and merges their repayments without changing the plan', () => {
     const entry = {
       id: 'debt',

@@ -46,7 +46,8 @@ function amount(value: number) {
 }
 export function initialHousehold(): HouseholdPlan {
   return {
-    schemaVersion: 12,
+    schemaVersion: 13,
+    recurringPostingStartMonth: null,
     revision: 0,
     memberNames: ['Member A', 'Member B'],
     expenses: [],
@@ -195,9 +196,11 @@ export function deleteRecurringExpense(
 export function validateHousehold(doc: HouseholdPlan): void {
   if (
     !doc ||
-    doc.schemaVersion !== 12 ||
+    doc.schemaVersion !== 13 ||
     !Number.isSafeInteger(doc.revision) ||
     doc.revision < 0 ||
+    (doc.recurringPostingStartMonth !== null &&
+      !validMonth(doc.recurringPostingStartMonth)) ||
     !Array.isArray(doc.expenses) ||
     !Array.isArray(doc.expenseChanges) ||
     !Array.isArray(doc.savingsTargets) ||
@@ -637,6 +640,7 @@ export function migrateLegacyDrafts(drafts: BudgetDraft[]): HouseholdPlan {
 }
 export function canonicalHousehold(doc: HouseholdPlan): string {
   return JSON.stringify({
+    recurringPostingStartMonth: doc.recurringPostingStartMonth,
     deletedTestEntryIds: [...doc.deletedTestEntryIds].sort(),
     memberNames: doc.memberNames,
     trips: [...doc.trips]
@@ -815,6 +819,8 @@ export function upgradeHousehold(value: unknown): HouseholdPlan {
   if (next.schemaVersion === 10)
     next = { ...next, schemaVersion: 11, deletedTestEntryIds: [] };
   if (next.schemaVersion === 11) next = { ...next, schemaVersion: 12 };
+  if (next.schemaVersion === 12)
+    next = { ...next, schemaVersion: 13, recurringPostingStartMonth: null };
   validateHousehold(next as unknown as HouseholdPlan);
   return next as unknown as HouseholdPlan;
 }
